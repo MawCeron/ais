@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+eframe = "0.36.0"
+rand = "0.10.2"
 serde = { version = "1.0.229", features = ["derive"] }
 time = { version = "0.3.55", features = ["parsing", "macros"] }
 toml = "1.1.4"
