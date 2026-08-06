@@ -1,0 +1,346 @@
+# Attention Interrupt System — Software Specification
+
+| | |
+|---|---|
+| **Document status** | Draft — planning only, no implementation exists |
+| **Component scope** | Single cross-platform project: Linux (Fedora 44, GNOME, Wayland) + Windows |
+| **Author** | Mauricio Cerón |
+| **Version** | 0.5 |
+
+---
+
+## 1. Purpose and scope
+
+### 1.1 Purpose
+Define the functional and non-functional requirements, architecture, and
+key design decisions for a personal, open-source desktop application that
+forcibly interrupts hyperfocus states at pre-scheduled clock times, holds a
+mandatory recovery window, and returns control to the user.
+
+### 1.2 Scope
+In scope: single-user, single-machine desktop application targeting both
+Linux (Fedora 44, GNOME, Wayland) and Windows, built as **one Rust project**
+with a shared core and a platform abstraction layer for the
+OS-specific window-control operations. Includes the Linux-only GNOME Shell
+extension companion required by the Linux platform backend.
+
+Out of scope (this document): telemetry/analytics, networked/multi-device
+functionality, macOS support, any accessibility accommodation beyond what's
+noted as a risk in §8.
+
+### 1.3 Definitions
+
+| Term | Meaning |
+|---|---|
+| Interrupt | A single scheduled event that triggers the overlay |
+| Overlay | The fullscreen blocking window shown during an interrupt |
+| Recovery window | The 8-second forced wait between overlay appearing and the dismiss control becoming available |
+| Dismiss control | The button that ends the interrupt when clicked |
+| Platform backend | The `cfg(target_os)`-selected module implementing window pinning/placement for one OS |
+| Extension | The GNOME Shell extension companion process (Linux backend only) |
+| Session bus | The D-Bus session (per-user) bus used for Linux app-extension IPC |
+
+---
+
+## 2. Functional requirements
+
+Platform-neutral unless marked otherwise.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-1 | The system SHALL read a user-editable config file defining zero or more scheduled interrupts, each with a `time` (24h HH:MM) and a `message` (free text). | Must |
+| FR-2 | The system SHALL trigger an interrupt when local system time matches a configured `time`, at most once per configured entry per calendar day. | Must |
+| FR-3 | On trigger, the system SHALL display a fullscreen overlay on every connected monitor simultaneously. | Must |
+| FR-4 | Each overlay SHALL display the configured `message` text. | Must |
+| FR-5 | The system SHALL NOT display any dismiss control for the first 8 seconds after an interrupt triggers. | Must |
+| FR-6 | After 8 seconds, the system SHALL display exactly one dismiss control (button), positioned at a random screen location, regenerated on each interrupt occurrence. | Must |
+| FR-7 | Activating the dismiss control SHALL close all overlay windows across all monitors and return the desktop to its prior usable state. | Must |
+| FR-8 | The system SHALL provide no alternate means of dismissing the overlay before the 8-second window elapses (no Esc key, no click-through, no window-manager close action honored). | Must |
+| FR-9 | The system SHALL start automatically at user login without manual action, on both supported platforms. | Must |
+| FR-10 | The system SHALL NOT persist, log, or expose any record of interrupt occurrences, dismissal times, or hyperfocus duration. | Must |
+| FR-11 | The system SHALL NOT implement escalation levels, snooze, or skip functionality. | Must (explicit exclusion) |
+| FR-12 | The system SHALL fail to start (with a clear error) if the config file is missing or malformed, rather than starting with silent defaults. | Should |
+| FR-13 | On Linux, window pinning/placement SHALL be delegated to the GNOME Shell extension over D-Bus. | Must (Linux) |
+| FR-14 | On Windows, window pinning/placement SHALL be performed in-process via native Win32 APIs, with no companion process required. | Must (Windows) |
+| FR-15 | The core application logic (config parsing, scheduling, overlay state machine, UI rendering) SHALL be identical across both platforms, isolated from platform-specific code via a single abstraction boundary. | Must |
+
+## 3. Non-functional requirements
+
+| ID | Requirement | Priority |
+|---|---|---|
+| NFR-1 (Performance) | Idle CPU/memory footprint SHALL be negligible (background scheduler polling only; no continuous rendering while idle). | Must |
+| NFR-2 (Footprint) | Compiled binary SHALL avoid heavyweight GUI runtimes (no Electron/Qt/browser engine); target is a native, compiled, single-digit-MB executable on each platform. | Must |
+| NFR-3 (Reliability) | If the process crashes or is killed, the platform's service/startup manager SHALL restart or relaunch it automatically. | Should |
+| NFR-4 (Reliability) | A crash during an active overlay SHOULD NOT leave the desktop in a permanently blocked state (see Risk R-1, §8). | Must |
+| NFR-5 (Security/Privacy) | No network access is required or permitted by the core application. All IPC (Linux) is local (session D-Bus only). | Must |
+| NFR-6 (Security) | The D-Bus interface (Linux) SHALL only be reachable on the user's own session bus, not system-wide. | Must |
+| NFR-7 (Portability) | All OS-specific code SHALL live behind a single `platform` module boundary (one trait, one implementation per OS), so the shared core never contains `cfg(target_os)` branching directly. | Must |
+| NFR-8 (Maintainability) | The D-Bus interface between app and GNOME extension SHALL be versioned/documented so either side can evolve independently. | Should |
+| NFR-9 (Usability) | Message text SHALL be user-configurable without recompilation, identically on both platforms. | Must |
+| NFR-10 (Compatibility) | Linux target is Fedora 44 (ships GNOME 50) / Wayland session — GNOME 50 ships with no X11 compatibility code, so Wayland is effectively the only supported session on this target. No support commitment for GNOME versions where the Shell extension API differs materially from GNOME 50. Windows target is current-stable Windows 10/11. | Should |
+| NFR-11 (Consistency) | Overlay timing (8s wait), button behavior, and message rendering SHALL look and behave identically across platforms, so the user's experience doesn't differ by OS. | Must |
+
+## 4. Architecture overview
+
+Single Cargo project, one binary per platform, shared core.
+
+### 4.1 Project layout
+
+```
+attention-interrupt/                     (single Rust project)
+  src/
+    main.rs
+    config.rs            (shared - config file loading/validation)
+    scheduler.rs          (shared - clock-time trigger logic)
+    overlay.rs            (shared - egui/eframe UI, state machine)
+    platform/
+      mod.rs            (shared trait: Pinner)
+      linux.rs          (Linux backend: D-Bus client to GNOME Shell extension)
+      windows.rs        (Windows backend: direct Win32 calls)
+  gnome-extension/         (Linux-only companion; separate packaging, not part of the Cargo build)
+```
+
+### 4.2 Platform abstraction
+
+A single trait defines what any platform backend must provide; the shared
+core depends only on this trait, never on OS-specific types directly.
+
+```rust
+trait Pinner {
+    /// Force the given window (by native handle/pid) to fullscreen,
+    /// above all other windows, on the given monitor.
+    fn pin(&self, window_ref: WindowRef, monitor_index: usize) -> Result<()>;
+
+    /// Reverse `pin`.
+    fn unpin(&self, window_ref: WindowRef) -> Result<()>;
+
+    /// Enumerate connected monitors and their geometry.
+    fn list_monitors(&self) -> Result<Vec<MonitorInfo>>;
+}
+```
+
+- **Linux backend (`platform::linux`):** implements `Pinner` by making
+  D-Bus calls to the GNOME Shell extension (see §5.1). Required because
+  Wayland/Mutter give sandboxed clients no direct capability to
+  self-position or force-above-everything (see ADR-003).
+- **Windows backend (`platform::windows`):** implements `Pinner` directly,
+  in-process, via Win32 (`SetWindowPos` with `HWND_TOPMOST`,
+  `EnumDisplayMonitors` for monitor geometry). No companion process needed
+  — Win32 grants this capability to any application directly (see
+  ADR-007).
+- **egui's `ViewportBuilder::with_always_on_top()` is intentionally never
+  used** on either platform (see ADR-002) — "above everything" is always
+  achieved through the platform `Pinner`, not through egui's own viewport
+  flags.
+
+### 4.3 Component diagram
+
+```mermaid
+flowchart TB
+    subgraph Core["attention-interrupt (Rust) - shared core"]
+        A[config.rs]
+        B[scheduler.rs]
+        C[overlay.rs - egui/eframe UI + state machine]
+    end
+
+    Core -->|Pinner trait| Trait{{Pinner}}
+
+    Trait --> Linux[platform::linux<br/>D-Bus client]
+    Trait --> Windows[platform::windows<br/>direct Win32 calls]
+
+    Linux -->|D-Bus, session bus| Ext[GNOME Shell Extension - GJS<br/>org.attentioninterrupt.Shell]
+    Windows -->|in-process calls| Win32[Win32 API<br/>SetWindowPos / EnumDisplayMonitors]
+```
+
+### 4.4 Trigger-to-dismiss sequence
+
+```mermaid
+sequenceDiagram
+    participant S as Scheduler
+    participant O as Overlay (egui state machine)
+    participant P as Pinner (platform backend)
+    participant U as User
+
+    S->>O: trigger(message) [time == configured HH:MM]
+    O->>P: list_monitors()
+    P-->>O: monitor geometry
+    O->>P: pin(window_ref, monitor_index) per monitor
+    O->>O: show fullscreen overlay, start 8s timer
+    Note over O: dismiss control hidden
+    O->>O: 8s elapsed
+    O->>O: render dismiss control at random position
+    U->>O: click dismiss control
+    O->>P: unpin(window_ref) per monitor
+    O->>O: close all overlay windows
+```
+
+## 5. Interface specifications
+
+### 5.1 Linux: D-Bus contract (app to GNOME Shell extension)
+
+**Bus:** session
+**Service name:** `org.attentioninterrupt.Shell`
+**Object path:** `/org/attentioninterrupt/Shell`
+
+| Method | Signature | Description |
+|---|---|---|
+| `Pin` | `(pid: u32, monitor_index: i32) -> ()` | Locate the caller's window by PID, move it to the given monitor, force fullscreen, force above all other windows. |
+| `Unpin` | `(pid: u32) -> ()` | Reverse `Pin`; restore normal window behavior for that PID. |
+| `ListMonitors` | `() -> a(iuuii)` | Returns `(index, width, height, x, y)` for each connected monitor. |
+
+Draft, subject to revision once implementation begins.
+
+### 5.2 Windows: native API surface (in-process, no IPC)
+
+| Win32 call | Purpose |
+|---|---|
+| `EnumDisplayMonitors` | Enumerate connected monitors and geometry (equivalent to Linux's `ListMonitors`) |
+| `SetWindowPos(hwnd, HWND_TOPMOST, ...)` | Force window above all others (equivalent to `Pin`'s always-on-top effect) |
+| `SetWindowLong` (remove `WS_CAPTION`/borders) | Borderless fullscreen presentation |
+| `SetWindowPos(hwnd, HWND_NOTOPMOST, ...)` | Release always-on-top (equivalent to `Unpin`) |
+
+No service/extension/IPC layer is required on this backend — everything
+above is called directly by the core app.
+
+## 6. Configuration specification
+
+**Path:**
+- Linux: `$XDG_CONFIG_HOME/attention-interrupt/config.toml`, falling back
+  to `~/.config/attention-interrupt/config.toml`
+- Windows: `%APPDATA%\attention-interrupt\config.toml`
+
+**Schema (identical on both platforms):**
+
+```toml
+[[interrupt]]
+time = "12:30"       # required, 24h HH:MM, local time
+message = "Lunch time. Step away."   # required, free text
+```
+
+| Field | Type | Required | Constraint |
+|---|---|---|---|
+| `time` | string | yes | Must parse as 24h `HH:MM` |
+| `message` | string | yes | Non-empty |
+
+Fields deliberately not configurable in this version: recovery window
+duration (fixed 8s), button size, overlay color.
+
+## 7. Architecture Decision Records
+
+### ADR-001: Implementation language — Rust
+- **Status:** Accepted
+- **Context:** Need a light, compiled, cross-platform-capable language for
+  a personal open-source tool that others may build from source.
+- **Decision:** Use Rust.
+- **Consequences:** No GC pauses; memory safety without manual management;
+  Cargo simplifies dependency/build and cross-platform target story.
+
+### ADR-002: GUI toolkit — egui/eframe
+- **Status:** Accepted
+- **Context:** Needed real widgets (a clickable button) without pulling in
+  a heavyweight framework (Qt) or a webview-based one (Electron/Tauri
+  explicitly rejected — "no web embedded").
+- **Decision:** Use `egui` via the `eframe` native backend, on both
+  platforms.
+- **Consequences:** Small compiled footprint, native rendering, same UI
+  code runs on Linux and Windows. Known constraint: cannot combine
+  `fullscreen + transparent + always_on_top` on one viewport (upstream
+  crash bug, egui issue #4091, unresolved as of last check) — design uses
+  a solid background to avoid this combination entirely. A second,
+  independent upstream bug (egui issue #4458) causes rendering to break
+  when `with_always_on_top` is combined with a window sized exactly to the
+  screen — which describes every overlay window in this project by
+  definition. Because of this, **egui's own `with_always_on_top()`
+  ViewportBuilder flag SHALL NOT be used anywhere in this project.**
+  Overlay windows request fullscreen from egui only; "always above
+  everything" is handled exclusively by the platform `Pinner` backend
+  (D-Bus extension on Linux, `SetWindowPos`/`HWND_TOPMOST` on Windows —
+  see §4.2), which was already the plan for other reasons (ADR-003) and
+  now also sidesteps both known egui bugs by construction.
+
+### ADR-003: Always-on-top / multi-monitor strategy on GNOME Wayland
+- **Status:** Accepted
+- **Context:** Wayland's security model prevents client apps from
+  self-positioning windows or forcing themselves above other windows.
+  GNOME/Mutter does not implement `wlr-layer-shell`. Without a workaround,
+  the overlay could be trivially bypassed via Alt+Tab/Overview, conflicting
+  with FR-8.
+- **Options considered:** (1) fullscreen-only, accept bypass risk; (2)
+  companion GNOME Shell extension using privileged Meta/Shell APIs over
+  D-Bus; (3) run under X11 instead.
+- **Decision:** Option 2.
+- **Rationale:** Option 1 defeats the core purpose via muscle-memory
+  escape. Option 3 was rejected as abandoning the target environment
+  rather than solving the design problem.
+- **Consequences:** Linux backend requires a second, separately-packaged
+  component with its own GNOME-version compatibility surface (NFR-10,
+  Risk R-2). Note also that GNOME 50 (shipped in Fedora 44, the target
+  release) removes X11 compatibility code entirely, further closing off
+  Option 3 as a viable fallback going forward — this target is Wayland-only
+  in practice.
+
+### ADR-004: Interrupt severity model — single hard level, no escalation
+- **Status:** Accepted
+- **Decision:** One interrupt level only: immediate full block, no
+  soft/medium stages.
+- **Rationale:** A dismissible first stage would be cleared via muscle
+  memory without breaking hyperfocus — the failure mode this project
+  exists to fix.
+
+### ADR-005: Scheduling model — fixed clock times only
+- **Status:** Accepted
+- **Decision:** Trigger only on fixed configured clock times; no
+  idle/activity-based adaptive scheduling.
+- **Rationale:** The actual problem is missing fixed events (lunch,
+  checkout time), not general unbounded hyperfocus duration.
+
+### ADR-006: No logging or usage tracking
+- **Status:** Accepted
+- **Decision:** No persistence of any interrupt/dismissal event data.
+- **Rationale:** Explicit owner requirement; avoids an unnecessary privacy
+  surface.
+
+### ADR-007: Single unified project instead of separate Linux/Windows codebases
+- **Status:** Accepted (supersedes earlier working assumption of building
+  the Linux version as a standalone project first)
+- **Context:** Initial planning treated Linux and Windows as separate
+  builds to be designed and implemented independently, given how different
+  their window-control mechanisms are (privileged D-Bus/extension calls vs.
+  direct Win32 calls).
+- **Decision:** Build one Rust project with a shared core (config,
+  scheduler, overlay state machine, UI) and a `Pinner` trait with one
+  implementation per OS (`platform::linux`, `platform::windows`).
+- **Rationale:** The platform difference is confined to *how* a window
+  gets forced above everything and placed on a monitor — every other
+  behavior (FR-1 through FR-12) is identical and would otherwise be
+  duplicated and prone to drifting out of sync between two codebases.
+- **Consequences:** Requires defining the `Pinner` trait boundary (§4.2)
+  before either backend is implemented. The Linux backend remains the
+  heavier of the two (external extension + D-Bus + packaging), while the
+  Windows backend is comparatively simple (in-process Win32 calls, no
+  companion component) — this asymmetry is expected, not a design flaw.
+
+## 8. Risks and open issues
+
+| ID | Risk/Issue | Notes |
+|---|---|---|
+| R-1 | If the core process crashes while an overlay is pinned above-everything, there's no independent timeout to release the pin (Linux: extension-side; Windows: less severe since no separate process holds the pin state). | Needs a mitigation decision, e.g. extension-side watchdog/timeout, or a max-duration auto-release. Not yet decided. |
+| R-2 | GNOME Shell extension APIs have changed across versions (e.g. the GNOME 45 ES module change). Compatibility commitment is for Fedora 44's shipped GNOME version, GNOME 50, only. | Documented in NFR-10; no multi-version support planned yet. |
+| R-3 | A fullscreen, forced, 8-second unskippable block could be disruptive in certain contexts (e.g., during a call/screen-share). | Out of scope by owner's request, noted for completeness — no override planned. |
+| R-4 | Exact `Meta`/`Shell` GJS API calls are drafted from general knowledge, not yet verified against a live GNOME 50 Shell API reference. | To be verified during implementation. |
+| R-5 | Exact Win32 API behavior for borderless-fullscreen-topmost across multiple monitors (DPI scaling, taskbar auto-hide interactions) is drafted from general knowledge, not yet verified against a live Windows 10/11 environment. | To be verified during implementation. |
+| R-6 | egui issue #4458: `with_always_on_top` causes incorrect rendering when window size equals screen size — exactly the case for every overlay window here. | Mitigated by design: egui's `with_always_on_top()` is never used (see ADR-002, §4.2); "above everything" is delegated entirely to the platform `Pinner`. Still worth re-testing if egui is ever upgraded, in case the fullscreen-sizing path alone triggers related rendering issues even without the flag. |
+
+## 9. Explicitly deferred
+
+- Installer/packaging beyond a systemd user unit (Linux) + manual
+  `gnome-extensions enable`, and a Windows startup mechanism (Task
+  Scheduler or Startup-folder shortcut) — mechanism not yet chosen.
+- Any config fields beyond `time`/`message` (recovery duration, button
+  size, color).
+- Mitigation for R-1 (crash-while-pinned watchdog).
+- CI/build pipeline for producing both platform binaries.
+
+---
+*This is a planning artifact. No implementation should be assumed to exist
+until explicitly requested and separately authorized.*
