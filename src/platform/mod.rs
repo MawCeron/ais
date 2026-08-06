@@ -3,6 +3,8 @@
 //! their own modules, added behind `cfg(target_os)` gates in this file
 //! once they exist (see spec ADR-003, ADR-007).
 
+pub mod stub;
+
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// Opaque handle to a native window: a PID on Linux (D-Bus `Pin`/`Unpin`
