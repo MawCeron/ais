@@ -1,4 +1,7 @@
-use std::{env, fmt, fs, path::PathBuf};
+use std::{
+    env, fmt, fs,
+    path::{Path, PathBuf},
+};
 
 use serde::Deserialize;
 use time::Time;
@@ -84,8 +87,8 @@ impl Config {
         Self::parse(&raw, &path)
     }
 
-    fn parse(raw: &str, path: &PathBuf) -> Result<Config, ConfigError> {
-        let raw: RawConfig = toml::from_str(raw).map_err(|e| ConfigError::Parse(path.clone(), e))?;
+    fn parse(raw: &str, path: &Path) -> Result<Config, ConfigError> {
+        let raw: RawConfig = toml::from_str(raw).map_err(|e| ConfigError::Parse(path.to_path_buf(), e))?;
 
         let interrupts = raw
             .interrupts

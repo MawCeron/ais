@@ -7,5 +7,5 @@ edition = "2024"
 eframe = "0.36.0"
 rand = "0.10.2"
 serde = { version = "1.0.229", features = ["derive"] }
-time = { version = "0.3.55", features = ["parsing", "macros"] }
+time = { version = "0.3.55", features = ["parsing", "macros", "local-offset"] }
 toml = "1.1.4"
