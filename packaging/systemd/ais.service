@@ -8,7 +8,9 @@ After=graphical-session.target
 Requisite=graphical-session.target
 
 [Service]
-ExecStart=%h/.cargo/bin/ais
+# The install script and `cargo install --root ~/.local` put it here;
+# the RPM rewrites this to /usr/bin/ais.
+ExecStart=%h/.local/bin/ais
 # NFR-3: come back after a crash. Not after Quit (exit 0), nor after a
 # config or setup error (1) or bad arguments (2), which would only loop.
 Restart=on-failure
