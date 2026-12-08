@@ -253,7 +253,9 @@ Interface name: `org.attentioninterrupt.Shell`. Implementation:
 
 Borderless fullscreen comes from iced's window settings. The binary uses
 the Windows GUI subsystem, so no console window appears at login or
-behind the overlay, where closing it would kill the overlay. No
+behind the overlay, where closing it would kill the overlay. Errors
+that end the process (a bad config, FR-12) show in a `MessageBoxW`
+dialog instead, since stderr goes nowhere. No
 service/extension/IPC layer is required on this backend: everything
 above is called directly by the core app.
 
