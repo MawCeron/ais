@@ -82,14 +82,18 @@ Platform-neutral unless marked otherwise.
 
 ## 4. Architecture overview
 
-Single Cargo project, one binary per platform, shared core.
+Single Cargo project, one binary per platform, shared core. The binary
+runs in one of two modes (ADR-008): a long-lived **daemon** that owns the
+config and the clock, and a short-lived **overlay** process that the daemon
+spawns per interrupt and that exits on dismiss.
 
 ### 4.1 Project layout
 
 ```
 ais/                     (single Rust project)
   src/
-    main.rs
+    main.rs              (mode dispatch: daemon | overlay)
+    daemon.rs            (daemon mode - poll loop, spawns/supervises overlay)
     config.rs            (shared - config file loading/validation)
     scheduler.rs          (shared - clock-time trigger logic)
     overlay.rs            (shared - egui/eframe UI, state machine)
@@ -174,6 +178,21 @@ sequenceDiagram
     O->>O: close all overlay windows
 ```
 
+In the two-process model (§4.5), "Scheduler" above is the daemon process and
+"trigger" is the daemon spawning `ais overlay <message>`.
+
+### 4.5 Process model
+
+| Mode | Invocation | Lifetime | Responsibilities |
+|---|---|---|---|
+| Daemon | `ais` or `ais daemon` | Started at login, runs until logout | Load/validate config (FR-1, FR-12), poll the clock, spawn one overlay per trigger, supervise it (R-1) |
+| Overlay | `ais overlay <message>` | One interrupt | Pin, show overlay on every monitor, enforce the 8s recovery window, exit on dismiss. Never reads the config. |
+
+- At most one overlay process exists at a time. Triggers that fire while an
+  overlay is active are queued in the daemon and shown in order after the
+  current one exits.
+- While no interrupt is active, no GUI process and no window exist (NFR-1).
+
 ## 5. Interface specifications
 
 ### 5.1 Linux: D-Bus contract (app to GNOME Shell extension)
@@ -201,6 +220,15 @@ Draft, subject to revision once implementation begins.
 
 No service/extension/IPC layer is required on this backend — everything
 above is called directly by the core app.
+
+### 5.3 Daemon to overlay contract (same binary, no IPC)
+
+| Aspect | Contract |
+|---|---|
+| Launch | Daemon runs `std::env::current_exe()` with args `overlay <message>` |
+| Success | Exit code `0`: the user dismissed the overlay |
+| Failure | Any non-zero exit code or termination by signal |
+| On failure | Daemon calls `Pinner::unpin(WindowRef(child_pid))` and logs to stderr. It does **not** relaunch the overlay, so a crashing overlay cannot turn into a permanent block. |
 
 ## 6. Configuration specification
 
@@ -320,11 +348,26 @@ duration (fixed 8s), button size, overlay color.
   Windows backend is comparatively simple (in-process Win32 calls, no
   companion component) — this asymmetry is expected, not a design flaw.
 
+### ADR-008: Two modes in one binary (daemon + overlay process)
+- **Status:** Accepted
+- **Context:** A single process that both schedules and renders keeps a GUI
+  runtime resident all day and, if it crashes mid-interrupt, leaves no one
+  to release the pin (R-1). A Go daemon + Rust UI split was considered.
+- **Decision:** One Rust binary with two modes. The daemon spawns the
+  same executable in overlay mode per interrupt and supervises it.
+- **Rationale:** The process split gives the R-1 mitigation and the
+  zero-GUI idle state; a second language would add a second toolchain and
+  packaging for a daemon that is only config parsing and a clock check.
+- **Consequences:** The daemon needs a `Pinner` too (to unpin after a
+  crash). The overlay no longer needs a hidden root window between
+  interrupts. Re-evaluate ADR-002 alternatives (e.g. iced) against this
+  model rather than the single-process one.
+
 ## 8. Risks and open issues
 
 | ID | Risk/Issue | Notes |
 |---|---|---|
-| R-1 | If the core process crashes while an overlay is pinned above-everything, there's no independent timeout to release the pin (Linux: extension-side; Windows: less severe since no separate process holds the pin state). | Needs a mitigation decision, e.g. extension-side watchdog/timeout, or a max-duration auto-release. Not yet decided. |
+| R-1 | If the core process crashes while an overlay is pinned above-everything, there's no independent timeout to release the pin (Linux: extension-side; Windows: less severe since no separate process holds the pin state). | Mitigated by ADR-008: the daemon supervises the overlay process and unpins on abnormal exit (§5.3). Remaining gap: the daemon itself crashing during an interrupt; covered only by NFR-3 restart. |
 | R-2 | GNOME Shell extension APIs have changed across versions (e.g. the GNOME 45 ES module change). Compatibility commitment is for Fedora 44's shipped GNOME version, GNOME 50, only. | Documented in NFR-10; no multi-version support planned yet. |
 | R-3 | A fullscreen, forced, 8-second unskippable block could be disruptive in certain contexts (e.g., during a call/screen-share). | Out of scope by owner's request, noted for completeness — no override planned. |
 | R-4 | Exact `Meta`/`Shell` GJS API calls are drafted from general knowledge, not yet verified against a live GNOME 50 Shell API reference. | To be verified during implementation. |
@@ -338,7 +381,7 @@ duration (fixed 8s), button size, overlay color.
   Scheduler or Startup-folder shortcut) — mechanism not yet chosen.
 - Any config fields beyond `time`/`message` (recovery duration, button
   size, color).
-- Mitigation for R-1 (crash-while-pinned watchdog).
+- Extension-side watchdog for the case where daemon and overlay both die mid-interrupt (residual R-1).
 - CI/build pipeline for producing both platform binaries.
 
 ---
