@@ -16,6 +16,7 @@ ExclusiveArch:  x86_64
 BuildRequires:  cargo
 BuildRequires:  rust
 BuildRequires:  systemd-rpm-macros
+BuildRequires:  desktop-file-utils
 
 %description
 AIS covers every monitor at the times you configure. The button to
@@ -36,6 +37,9 @@ install -d %{buildroot}%{_userpresetdir}
 echo 'enable ais.service' > %{buildroot}%{_userpresetdir}/80-ais.preset
 install -Dm644 -t %{buildroot}%{_datadir}/gnome-shell/extensions/ais@mawceron.github.io \
     gnome-extension/extension.js gnome-extension/metadata.json
+# A launcher to start it again after Quit.
+desktop-file-install --dir=%{buildroot}%{_datadir}/applications packaging/ais.desktop
+install -Dm644 assets/icons/ais.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/ais.svg
 
 %post
 # Enables the unit for every user through the preset; it starts at
@@ -52,3 +56,5 @@ install -Dm644 -t %{buildroot}%{_datadir}/gnome-shell/extensions/ais@mawceron.gi
 %{_userunitdir}/ais.service
 %{_userpresetdir}/80-ais.preset
 %{_datadir}/gnome-shell/extensions/ais@mawceron.github.io/
+%{_datadir}/applications/ais.desktop
+%{_datadir}/icons/hicolor/scalable/apps/ais.svg

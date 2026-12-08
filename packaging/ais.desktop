@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=AIS
+GenericName=Attention Interrupt System
+Comment=Start the interrupts again after quitting from the tray
+# Through systemd, so it's supervised (NFR-3) and a second launch is a
+# no-op instead of a second daemon. Without graphical-session.target
+# the unit can't start, so run the binary directly.
+Exec=sh -c "systemctl --user start ais.service || exec ais"
+Icon=ais
+Terminal=false
+Categories=Utility;
