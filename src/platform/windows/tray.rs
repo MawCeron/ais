@@ -13,21 +13,26 @@ use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS, DeleteObject,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, ShellExecuteW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
-    DefWindowProcW, DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, HICON, ICONINFO,
+    DefWindowProcW, DestroyIcon, DestroyMenu, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, HICON, ICONINFO,
     MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON,
     SW_SHOWNORMAL, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-    TranslateMessage, WM_APP, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
+    TranslateMessage, WM_APP, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WM_SETTINGCHANGE, WNDCLASSW,
 };
 
 use crate::platform::{Result, TrayAction, render_svg};
 
 const ICON: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icons/ais-symbolic.svg"));
 const ICON_SOON: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/icons/ais-soon-symbolic.svg"));
+/// The symbolic icons' grey, and what replaces it on a light taskbar
+/// (a lighter shade of the app icon's purple).
+const GREY: &str = "#bebebe";
+const DARK: &str = "#4A4560";
 
 /// Clicks on the icon arrive as this message.
 const WM_TRAY: u32 = WM_APP + 1;
@@ -42,6 +47,8 @@ const CMD_QUIT: usize = 3;
 struct State {
     status: String,
     soon: bool,
+    /// Taskbar theme the icons were drawn for.
+    light: bool,
     icon: isize,
     icon_soon: isize,
     config_path: PathBuf,
@@ -54,12 +61,14 @@ pub struct Tray(isize);
 
 impl Tray {
     pub fn spawn(config_path: PathBuf, actions: Sender<TrayAction>) -> Result<Self> {
-        let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32;
+        let light = light_taskbar();
+        let (icon, icon_soon) = make_icons(light)?;
         *STATE.lock().unwrap() = Some(State {
             status: String::new(),
             soon: false,
-            icon: make_icon(ICON, size)?,
-            icon_soon: make_icon(ICON_SOON, size)?,
+            light,
+            icon,
+            icon_soon,
             config_path,
             actions,
         });
@@ -137,12 +146,65 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             notify(hwnd, NIM_MODIFY);
             0
         }
+        WM_SETTINGCHANGE => {
+            follow_theme(hwnd);
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
         _ if msg == taskbar_created => {
             notify(hwnd, NIM_ADD);
             0
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
+}
+
+/// Redraws the icons when the taskbar switched between light and dark.
+fn follow_theme(hwnd: HWND) {
+    let light = light_taskbar();
+    if STATE.lock().unwrap().as_ref().is_none_or(|state| state.light == light) {
+        return;
+    }
+    let Ok((icon, icon_soon)) = make_icons(light) else { return };
+    if let Some(state) = STATE.lock().unwrap().as_mut() {
+        unsafe {
+            DestroyIcon(state.icon as HICON);
+            DestroyIcon(state.icon_soon as HICON);
+        }
+        (state.light, state.icon, state.icon_soon) = (light, icon, icon_soon);
+    }
+    notify(hwnd, NIM_MODIFY);
+}
+
+/// Whether the taskbar uses the light theme (Settings > Personalization >
+/// Colors > "Choose your default Windows mode"). Dark if unreadable,
+/// which is also what Windows 10 defaults to.
+fn light_taskbar() -> bool {
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    let mut value: u32 = 0;
+    let mut size = size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            wide("SystemUsesLightTheme").as_ptr(),
+            RRF_RT_REG_DWORD,
+            ptr::null_mut(),
+            (&mut value as *mut u32).cast(),
+            &mut size,
+        )
+    };
+    status == 0 && value == 1
+}
+
+/// Normal and "soon" icons for the taskbar theme, at the small-icon size.
+fn make_icons(light: bool) -> Result<(isize, isize)> {
+    let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32;
+    let draw = |svg: &[u8]| {
+        let svg = String::from_utf8_lossy(svg);
+        let svg = if light { svg.replace(GREY, DARK) } else { svg.into_owned() };
+        make_icon(svg.as_bytes(), size)
+    };
+    Ok((draw(ICON)?, draw(ICON_SOON)?))
 }
 
 /// Adds, updates or removes the icon with the current status as tooltip.
