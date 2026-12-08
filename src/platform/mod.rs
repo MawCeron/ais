@@ -28,6 +28,9 @@ pub fn run_overlay(message: String) -> Result<()> {
 
 #[cfg(target_os = "windows")]
 pub fn run_overlay(message: String) -> Result<()> {
+    if let Err(err) = windows::block_keyboard() {
+        eprintln!("ais: cannot block the keyboard, shortcuts stay active: {err}");
+    }
     crate::overlay::windowed::run(windows::Win32Pinner, message)?;
     Ok(())
 }

@@ -6,10 +6,13 @@
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, RECT};
+use windows_sys::Win32::Foundation::{LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowTextW, GetWindowThreadProcessId, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
+    CallNextHookEx, EnumWindows, GetMessageW, GetWindowTextW, GetWindowThreadProcessId, HC_ACTION, HWND_NOTOPMOST,
+    HWND_TOPMOST, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowPos,
+    SetWindowsHookExW, WH_KEYBOARD_LL,
 };
 use windows_sys::core::BOOL;
 
@@ -109,3 +112,29 @@ fn overlay_windows(window_ref: WindowRef) -> Vec<(HWND, String)> {
     search.found
 }
 
+/// FR-8 on Windows: swallows every keystroke system-wide while the overlay
+/// runs, so Alt+Tab, the Windows key and the like can't move focus away.
+/// The overlay needs no keyboard (Dismiss is a mouse button). Ctrl+Alt+Del
+/// can't be hooked and stays the way out. The hook dies with the process.
+pub fn block_keyboard() -> Result<()> {
+    unsafe extern "system" fn swallow(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code == HC_ACTION as i32 {
+            return 1;
+        }
+        unsafe { CallNextHookEx(ptr::null_mut(), code, wparam, lparam) }
+    }
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        // Safety: `swallow` is a plain function living as long as the process.
+        let hook = unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(swallow), GetModuleHandleW(ptr::null()), 0) };
+        let _ = ready_tx.send(if hook.is_null() { Err(unsafe { GetLastError() }) } else { Ok(()) });
+        // Low-level hooks are called through this thread's message loop.
+        let mut msg: MSG = unsafe { std::mem::zeroed() };
+        while unsafe { GetMessageW(&mut msg, ptr::null_mut(), 0, 0) } > 0 {}
+    });
+    match ready_rx.recv() {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(code)) => Err(format!("SetWindowsHookExW failed: error {code}").into()),
+        Err(_) => Err("keyboard hook thread died".into()),
+    }
+}
