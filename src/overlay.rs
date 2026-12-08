@@ -47,6 +47,12 @@ impl OverlayState {
     }
 }
 
+/// Window title the GNOME extension matches on, together with the pid, to
+/// find the overlay window for a given monitor (spec §5.1).
+fn overlay_title(monitor_index: usize) -> String {
+    format!("ais-overlay-{monitor_index}")
+}
+
 fn random_dismiss_position(monitors: &[MonitorInfo], rng: &mut impl Rng) -> DismissButton {
     let monitor_index = rng.random_range(0..monitors.len());
     let m = &monitors[monitor_index];
@@ -57,12 +63,15 @@ fn random_dismiss_position(monitors: &[MonitorInfo], rng: &mut impl Rng) -> Dism
 
 struct OverlayApp<P: Pinner> {
     pinner: P,
-    // Same handle passed to every `pin`/`unpin` call: the D-Bus contract
-    // (spec §5.1) identifies windows by pid, and every overlay viewport in
-    // this process shares one pid. Disambiguating which viewport is which
-    // on the extension side is a platform::linux concern (step 3), not
-    // this state machine's.
+    // Same handle passed to every `pin`/`unpin` call: the process pid.
+    // Each viewport is told apart by its title, `overlay_title(index)`
+    // (spec §5.1).
     window_ref: WindowRef,
+    /// Per monitor: whether `pin` has succeeded yet. Pinning is retried
+    /// every frame because the window may not exist (or be mapped by the
+    /// compositor) the first time we try.
+    pinned: Vec<bool>,
+    pin_error_logged: bool,
     /// The interrupt this process was launched for; taken on first frame.
     pending: Option<String>,
     state: OverlayState,
@@ -78,6 +87,8 @@ impl<P: Pinner> OverlayApp<P> {
             pending: Some(message),
             state: OverlayState::Idle,
             monitors: Vec::new(),
+            pinned: Vec::new(),
+            pin_error_logged: false,
             rng: rand::rng(),
         }
     }
@@ -85,11 +96,7 @@ impl<P: Pinner> OverlayApp<P> {
     fn start_interrupt(&mut self, message: String) {
         match self.pinner.list_monitors() {
             Ok(monitors) if !monitors.is_empty() => {
-                for index in 0..monitors.len() {
-                    if let Err(err) = self.pinner.pin(self.window_ref, index) {
-                        eprintln!("ais: failed to pin overlay on monitor {index}: {err}");
-                    }
-                }
+                self.pinned = vec![false; monitors.len()];
                 self.monitors = monitors;
                 self.state = OverlayState::trigger(message, Instant::now());
             }
@@ -101,6 +108,24 @@ impl<P: Pinner> OverlayApp<P> {
             Err(err) => {
                 eprintln!("ais: interrupt skipped, failed to list monitors: {err}");
                 std::process::exit(1);
+            }
+        }
+    }
+
+    /// Pins every overlay window not pinned yet. Called after the viewports
+    /// have been shown, so the windows exist for the backend to find.
+    fn pin_pending(&mut self) {
+        for (index, pinned) in self.pinned.iter_mut().enumerate() {
+            if *pinned {
+                continue;
+            }
+            match self.pinner.pin(self.window_ref, index) {
+                Ok(()) => *pinned = true,
+                Err(err) if !self.pin_error_logged => {
+                    eprintln!("ais: cannot pin overlay on monitor {index} yet, retrying: {err}");
+                    self.pin_error_logged = true;
+                }
+                Err(_) => {}
             }
         }
     }
@@ -143,6 +168,7 @@ impl<P: Pinner> eframe::App for OverlayApp<P> {
         for (index, monitor) in self.monitors.clone().iter().enumerate() {
             let viewport_id = egui::ViewportId::from_hash_of(("ais-overlay", index));
             let builder = egui::ViewportBuilder::default()
+                .with_title(overlay_title(index))
                 .with_fullscreen(true)
                 .with_decorations(false)
                 .with_resizable(false)
@@ -183,6 +209,7 @@ impl<P: Pinner> eframe::App for OverlayApp<P> {
             self.dismiss(ctx);
             return;
         }
+        self.pin_pending();
         ctx.request_repaint_after(Duration::from_millis(100));
     }
 
