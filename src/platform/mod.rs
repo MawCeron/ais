@@ -65,6 +65,15 @@ pub use linux::tray::Tray;
 #[cfg(target_os = "windows")]
 pub use stub::Tray;
 
+/// Rasterizes an embedded SVG icon to a `size`-pixel square, for the trays.
+pub fn render_svg(svg: &[u8], size: u32) -> Result<resvg::tiny_skia::Pixmap> {
+    let tree = resvg::usvg::Tree::from_data(svg, &resvg::usvg::Options::default())?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size).ok_or("invalid icon size")?;
+    let scale = size as f32 / tree.size().width();
+    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+    Ok(pixmap)
+}
+
 /// Opaque handle to a native window: a PID on Linux (D-Bus `Pin`/`Unpin`
 /// take a pid), a raw HWND value on Windows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -126,13 +126,10 @@ fn open_config(path: &Path) {
 /// Rasterizes an embedded SVG at every `ICON_SIZES` size, as the
 /// straight-alpha ARGB (network byte order) that StatusNotifierItem wants.
 fn render_icon(svg: &[u8]) -> Result<Vec<Icon>> {
-    let tree = resvg::usvg::Tree::from_data(svg, &resvg::usvg::Options::default())?;
     ICON_SIZES
         .iter()
         .map(|&size| {
-            let mut pixmap = resvg::tiny_skia::Pixmap::new(size, size).ok_or("invalid icon size")?;
-            let scale = size as f32 / tree.size().width();
-            resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+            let pixmap = crate::platform::render_svg(svg, size)?;
             let data = pixmap
                 .pixels()
                 .iter()
