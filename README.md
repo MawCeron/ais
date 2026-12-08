@@ -35,7 +35,20 @@ time = "12:30"
 message = "Lunch time. Step away."
 ```
 
-and run `ais`.
+To start it at login and have it restart after a crash, install it with
+cargo and enable the systemd user unit:
+
+```sh
+cargo install --path .
+install -Dm644 packaging/systemd/ais.service ~/.config/systemd/user/ais.service
+systemctl --user daemon-reload
+systemctl --user enable --now ais.service
+```
+
+This needs a session that starts `graphical-session.target` (GNOME, KDE,
+Umbriel, or wlroots compositors launched through uwsm). Otherwise, run
+`ais` from your compositor's autostart. Logs go to
+`journalctl --user -u ais`.
 
 ## License
 

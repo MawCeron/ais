@@ -448,6 +448,23 @@ duration (fixed 8s), button size, overlay color.
   with `resvg`, which shares iced's `tiny-skia`. `ais-paused-symbolic` is
   unused: there's no pause (FR-11).
 
+### ADR-011: Linux autostart through a systemd user unit
+- **Status:** Accepted
+- **Context:** FR-9 needs AIS to start at login and NFR-3 needs it back
+  after a crash. GNOME and Umbriel (and wlroots compositors under uwsm)
+  start `graphical-session.target`, which also brings `WAYLAND_DISPLAY`
+  and the session bus into the systemd user environment.
+- **Decision:** Ship `packaging/systemd/ais.service`, wanted by and part
+  of `graphical-session.target`, running `~/.cargo/bin/ais` (where `cargo
+  install` puts it) with `Restart=on-failure`.
+- **Consequences:** Exit codes 1 (config or setup error) and 2 (bad
+  arguments) don't restart, since retrying can't fix them; Quit exits 0
+  and doesn't either. A crash restarts it after 5 s; a running overlay
+  is killed with the daemon's cgroup, which releases its surfaces (R-1).
+  Sessions without `graphical-session.target` must start `ais` from the
+  compositor's own autostart. Distro packages would change `ExecStart`
+  to `/usr/bin/ais`.
+
 ## 8. Risks and open issues
 
 | ID | Risk/Issue | Notes |
@@ -465,9 +482,9 @@ duration (fixed 8s), button size, overlay color.
   the extension while an overlay is pinned (FR-8 on GNOME).
 - Tray icon on GNOME (needs the AppIndicator extension, or an indicator
   in our own extension) and on Windows (`Shell_NotifyIcon`).
-- Installer/packaging beyond a systemd user unit (Linux) + manual
+- Distro packaging beyond the systemd user unit (ADR-011) + manual
   `gnome-extensions enable`, and a Windows startup mechanism (Task
-  Scheduler or Startup-folder shortcut) — mechanism not yet chosen.
+  Scheduler or Startup-folder shortcut), not yet chosen.
 - Any config fields beyond `time`/`message` (recovery duration, button
   size, color).
 - CI/build pipeline for producing both platform binaries.
