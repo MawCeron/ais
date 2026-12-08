@@ -48,6 +48,22 @@ impl Scheduler {
             .min_by_key(|(time, _)| *time)
             .or_else(|| entries().map(|((time, message), _)| (*time, message.as_str())).min_by_key(|(time, _)| *time))
     }
+
+    /// Swaps in a reloaded config. Entries that didn't change keep their
+    /// fired-today state, so reloading can't fire one twice in a day.
+    pub fn replace(&mut self, interrupts: Vec<Interrupt>) {
+        let last_fired = interrupts
+            .iter()
+            .map(|new| {
+                self.interrupts
+                    .iter()
+                    .position(|(time, message)| *time == new.time && *message == new.message)
+                    .and_then(|old| self.last_fired[old])
+            })
+            .collect();
+        *self = Scheduler::new(interrupts);
+        self.last_fired = last_fired;
+    }
 }
 
 #[cfg(test)]
@@ -99,6 +115,14 @@ mod tests {
         // Fired today: next is tomorrow's earliest.
         assert_eq!(sched.next_after(datetime!(2026-08-06 17:00:30 UTC)).map(|n| n.1), Some("Standup"));
         assert_eq!(Scheduler::new(vec![]).next_after(datetime!(2026-08-06 10:00:00 UTC)), None);
+    }
+
+    #[test]
+    fn replace_keeps_fired_state_of_unchanged_entries() {
+        let mut sched = Scheduler::new(vec![interrupt("12:30", "Lunch")]);
+        assert_eq!(sched.poll(datetime!(2026-08-06 12:30:00 UTC)), vec!["Lunch"]);
+        sched.replace(vec![interrupt("12:30", "Lunch"), interrupt("12:30", "Stretch")]);
+        assert_eq!(sched.poll(datetime!(2026-08-06 12:30:30 UTC)), vec!["Stretch"]);
     }
 
     #[test]
