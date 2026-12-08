@@ -168,8 +168,8 @@ sequenceDiagram
     S->>O: trigger(message) [time == configured HH:MM]
     O->>P: list_monitors()
     P-->>O: monitor geometry
-    O->>P: pin(window_ref, monitor_index) per monitor
     O->>O: show fullscreen overlay, start 8s timer
+    O->>P: pin(window_ref, monitor_index) per monitor, retried each frame until the window is found
     Note over O: dismiss control hidden
     O->>O: 8s elapsed
     O->>O: render dismiss control at random position
@@ -203,11 +203,21 @@ In the two-process model (§4.5), "Scheduler" above is the daemon process and
 
 | Method | Signature | Description |
 |---|---|---|
-| `Pin` | `(pid: u32, monitor_index: i32) -> ()` | Locate the caller's window by PID, move it to the given monitor, force fullscreen, force above all other windows. |
-| `Unpin` | `(pid: u32) -> ()` | Reverse `Pin`; restore normal window behavior for that PID. |
+| `Pin` | `(pid: u32, monitor_index: i32) -> ()` | Find the window owned by `pid` whose title is `ais-overlay-<monitor_index>`; move it to that monitor, make it fullscreen, above all others and visible on every workspace, and focus it. Returns `org.attentioninterrupt.Shell.Error.NotFound` if the window doesn't exist yet (the caller retries) and `org.freedesktop.DBus.Error.InvalidArgs` for a bad monitor index. Idempotent. |
+| `Unpin` | `(pid: u32) -> ()` | Reverse `Pin` for every pinned window of `pid`. No-op if none. |
 | `ListMonitors` | `() -> a(iuuii)` | Returns `(index, width, height, x, y)` for each connected monitor. |
 
-Draft, subject to revision once implementation begins.
+Interface name: `org.attentioninterrupt.Shell`. Implementation:
+`gnome-extension/extension.js`; client: `src/platform/linux.rs`.
+
+- **Window identity:** all overlay windows share one pid, so the title
+  tells them apart. Only windows with that title are ever pinned, so a
+  session-bus caller can't pin arbitrary windows.
+- **Pin lifetime:** a pin is tied to its window. When the window is
+  unmanaged (dismissed, or the overlay process died) the extension drops
+  the pin itself, without needing `Unpin`.
+- **Overview block (FR-8):** while any window is pinned, the extension
+  hides the Activities Overview as soon as it starts showing.
 
 ### 5.2 Windows: native API surface (in-process, no IPC)
 
@@ -367,7 +377,7 @@ duration (fixed 8s), button size, overlay color.
 
 | ID | Risk/Issue | Notes |
 |---|---|---|
-| R-1 | If the core process crashes while an overlay is pinned above-everything, there's no independent timeout to release the pin (Linux: extension-side; Windows: less severe since no separate process holds the pin state). | Mitigated by ADR-008: the daemon supervises the overlay process and unpins on abnormal exit (§5.3). Remaining gap: the daemon itself crashing during an interrupt; covered only by NFR-3 restart. |
+| R-1 | If the core process crashes while an overlay is pinned above-everything, there's no independent timeout to release the pin (Linux: extension-side; Windows: less severe since no separate process holds the pin state). | Mitigated twice: the daemon unpins when the overlay exits abnormally (ADR-008, §5.3), and on Linux the extension drops a pin as soon as its window goes away (§5.1), so even if daemon and overlay both die nothing stays blocked. |
 | R-2 | GNOME Shell extension APIs have changed across versions (e.g. the GNOME 45 ES module change). Compatibility commitment is for Fedora 44's shipped GNOME version, GNOME 50, only. | Documented in NFR-10; no multi-version support planned yet. |
 | R-3 | A fullscreen, forced, 8-second unskippable block could be disruptive in certain contexts (e.g., during a call/screen-share). | Out of scope by owner's request, noted for completeness — no override planned. |
 | R-4 | Exact `Meta`/`Shell` GJS API calls are drafted from general knowledge, not yet verified against a live GNOME 50 Shell API reference. | To be verified during implementation. |
@@ -381,7 +391,6 @@ duration (fixed 8s), button size, overlay color.
   Scheduler or Startup-folder shortcut) — mechanism not yet chosen.
 - Any config fields beyond `time`/`message` (recovery duration, button
   size, color).
-- Extension-side watchdog for the case where daemon and overlay both die mid-interrupt (residual R-1).
 - CI/build pipeline for producing both platform binaries.
 
 ---
