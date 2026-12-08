@@ -1,0 +1,19 @@
+[Unit]
+Description=Attention Interrupt System
+Documentation=https://github.com/MawCeron/ais
+# Starts and stops with the graphical session (FR-9), which also provides
+# WAYLAND_DISPLAY and the session bus the daemon needs.
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+
+[Service]
+ExecStart=%h/.cargo/bin/ais
+# NFR-3: come back after a crash. Not after Quit (exit 0), nor after a
+# config or setup error (1) or bad arguments (2), which would only loop.
+Restart=on-failure
+RestartPreventExitStatus=1 2
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
