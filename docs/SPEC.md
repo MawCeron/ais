@@ -116,7 +116,7 @@ surfaces are made (ADR-009):
 
 | Session | Surfaces | Pinner |
 |---|---|---|
-| Linux, compositor offers `zwlr_layer_shell_v1` | One layer surface per output, Overlay layer, exclusive keyboard | None needed |
+| Linux, compositor offers `zwlr_layer_shell_v1` | One layer surface per output, Overlay layer; compositor shortcuts inhibited (§4.2) | None needed |
 | Linux, GNOME (no layer-shell) | Fullscreen windows (`overlay::windowed`) | D-Bus to GNOME extension |
 | Windows | Fullscreen windows (`overlay::windowed`) | Win32 |
 
@@ -140,6 +140,13 @@ trait Pinner {
   The compositor itself keeps Overlay-layer surfaces above everything,
   on every workspace. Chosen at runtime when the compositor advertises
   `zwlr_layer_shell_v1`.
+- **Compositor shortcuts (FR-8):** layer-shell alone leaves the
+  compositor's own bindings (Alt+Tab, workspace switching) active.
+  `platform::linux::keyboard_guard` maps a transparent 1x1 Overlay-layer
+  surface that takes the keyboard exclusively and requests
+  `keyboard-shortcuts-inhibit` for it (iced_layershell doesn't expose its
+  own surfaces). If the compositor lacks the protocol, the overlay
+  surfaces take the keyboard instead and shortcuts stay active.
 - **Linux GNOME (`platform::linux::DbusPinner`):** implements `Pinner` by
   making D-Bus calls to the GNOME Shell extension (see §5.1). Required
   because Mutter offers neither layer-shell nor any other way for a
@@ -426,6 +433,8 @@ duration (fixed 8s), button size, overlay color.
 
 ## 9. Explicitly deferred
 
+- Blocking GNOME Shell keybindings (Alt+Tab, workspace switching) from
+  the extension while an overlay is pinned (FR-8 on GNOME).
 - Installer/packaging beyond a systemd user unit (Linux) + manual
   `gnome-extensions enable`, and a Windows startup mechanism (Task
   Scheduler or Startup-folder shortcut) — mechanism not yet chosen.
