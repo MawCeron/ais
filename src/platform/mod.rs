@@ -5,8 +5,10 @@
 
 #[cfg(target_os = "linux")]
 pub mod linux;
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 pub mod stub;
+#[cfg(target_os = "windows")]
+pub mod windows;
 
 /// Shows one interrupt (overlay mode) with whatever this OS and session
 /// support: layer-shell surfaces where the compositor offers them,
@@ -24,10 +26,9 @@ pub fn run_overlay(message: String) -> Result<()> {
     Ok(())
 }
 
-// TODO(step 4): platform::windows.
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 pub fn run_overlay(message: String) -> Result<()> {
-    crate::overlay::windowed::run(stub::StubPinner, message)?;
+    crate::overlay::windowed::run(windows::Win32Pinner, message)?;
     Ok(())
 }
 
@@ -39,9 +40,9 @@ pub fn recovery_pinner() -> Result<Option<impl Pinner>> {
     if linux::has_layer_shell() { Ok(None) } else { Ok(Some(linux::DbusPinner::new()?)) }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 pub fn recovery_pinner() -> Result<Option<impl Pinner>> {
-    Ok(Some(stub::StubPinner))
+    Ok(Some(windows::Win32Pinner))
 }
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -58,7 +59,7 @@ pub enum TrayAction {
 #[cfg(target_os = "linux")]
 pub use linux::tray::Tray;
 // TODO(step 4): a Windows tray (Shell_NotifyIcon).
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 pub use stub::Tray;
 
 /// Opaque handle to a native window: a PID on Linux (D-Bus `Pin`/`Unpin`

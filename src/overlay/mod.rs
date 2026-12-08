@@ -66,6 +66,7 @@ impl Overlay {
     /// compositor draws no cursor. Flipping the background between two
     /// interactions that iced_layershell both maps to the default arrow
     /// on every pointer enter forces a resend. Drop once fixed upstream.
+    #[allow(dead_code, reason = "only the layer-shell runner (Linux) uses it")]
     pub fn with_cursor_refresh(mut self) -> Self {
         self.cursor_refresh = true;
         self

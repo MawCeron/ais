@@ -22,7 +22,7 @@ struct Windowed<P> {
 
 /// Window title the GNOME extension matches on, together with the pid
 /// (spec §5.1).
-fn overlay_title(monitor_index: usize) -> String {
+pub fn overlay_title(monitor_index: usize) -> String {
     format!("ais-overlay-{monitor_index}")
 }
 
