@@ -249,6 +249,7 @@ Interface name: `org.attentioninterrupt.Shell`. Implementation:
 | `SetWindowPos(hwnd, HWND_TOPMOST, ...)` | Move the window onto its monitor and above all others (equivalent to `Pin`) |
 | `SetWindowPos(hwnd, HWND_NOTOPMOST, ...)` | Release always-on-top (equivalent to `Unpin`) |
 | `SetWindowsHookExW(WH_KEYBOARD_LL, ...)` | FR-8: swallow every keystroke while the overlay runs (Alt+Tab, Windows key, Alt+F4). Ctrl+Alt+Del can't be hooked. |
+| `Shell_NotifyIconW` + `TrackPopupMenu` | Tray icon and its menu (ADR-010) |
 
 Borderless fullscreen comes from iced's window settings. The binary uses
 the Windows GUI subsystem, so no console window appears at login or
@@ -445,12 +446,19 @@ duration (fixed 8s), button size, overlay color.
   so it can take focus on Wayland; hosts that don't send one (noctalia,
   as of 2026-12) leave it unfocused. A token requested from the
   compositor directly didn't help: it isn't tied to the click.
+  Windows uses `Shell_NotifyIconW` from a hidden window on its own
+  thread; the menu opens on left or right click, and *Edit config*
+  falls back to Notepad when `.toml` has no associated app. The icon
+  is re-added when Explorer restarts.
 - **Icons:** `assets/icons/` holds the app icon (`ais.svg`, `ais.png`) and
   the tray's symbolic set. The tray shows `ais-symbolic`, and
   `ais-soon-symbolic` (amber centre) when the next interrupt is 5
   minutes away or less. The SVGs are embedded and rasterized at runtime
-  with `resvg`, which shares iced's `tiny-skia`. `ais-paused-symbolic` is
-  unused: there's no pause (FR-11).
+  with `resvg`, which shares iced's `tiny-skia`. Their grey (`#bebebe`)
+  only reads on a dark taskbar, so on Windows a light taskbar
+  (`SystemUsesLightTheme`) gets them recolored to `#4A4560`, following
+  theme changes live. `ais-paused-symbolic` is unused: there's no
+  pause (FR-11).
 
 ### ADR-011: Linux autostart through a systemd user unit
 - **Status:** Accepted
