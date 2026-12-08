@@ -3,6 +3,8 @@
 //! GNOME extension finds them: owned by our pid and titled
 //! `ais-overlay-<monitor>`.
 
+pub mod tray;
+
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, RECT};

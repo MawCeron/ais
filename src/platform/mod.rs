@@ -6,8 +6,6 @@
 #[cfg(target_os = "linux")]
 pub mod linux;
 #[cfg(target_os = "windows")]
-pub mod stub;
-#[cfg(target_os = "windows")]
 pub mod windows;
 
 /// Shows one interrupt (overlay mode) with whatever this OS and session
@@ -61,9 +59,8 @@ pub enum TrayAction {
 /// Tray icon: `spawn(config_path, actions)`, then `set_status(text, soon)`.
 #[cfg(target_os = "linux")]
 pub use linux::tray::Tray;
-// TODO(step 4): a Windows tray (Shell_NotifyIcon).
 #[cfg(target_os = "windows")]
-pub use stub::Tray;
+pub use windows::tray::Tray;
 
 /// Rasterizes an embedded SVG icon to a `size`-pixel square, for the trays.
 pub fn render_svg(svg: &[u8], size: u32) -> Result<resvg::tiny_skia::Pixmap> {
