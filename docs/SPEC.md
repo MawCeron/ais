@@ -477,7 +477,61 @@ duration (fixed 8s), button size, overlay color.
   is killed with the daemon's cgroup, which releases its surfaces (R-1).
   Sessions without `graphical-session.target` must start `ais` from the
   compositor's own autostart. Distro packages would change `ExecStart`
-  to `/usr/bin/ais`.
+  to `/usr/bin/ais`. Superseded in part by ADR-012: the unit now runs
+  `~/.local/bin/ais`, and the packages install and enable it.
+
+### ADR-012: Packaging and autostart through the installers
+- **Status:** Accepted
+- **Context:** Getting AIS running took a manual `cargo install`, a
+  copied unit file and `systemctl` commands, and Windows had no way to
+  start it at login at all (FR-9). Users shouldn't need a Rust
+  toolchain or to know where each file goes.
+- **Decision:** Three ways to install, each of which also sets up
+  autostart:
+  - **Fedora:** an RPM. `/usr/bin/ais`, the unit in
+    `/usr/lib/systemd/user/` (`ExecStart=/usr/bin/ais`), a preset
+    enabling it, and the GNOME extension in
+    `/usr/share/gnome-shell/extensions/`. `%systemd_user_post` applies
+    the preset, so AIS starts at each user's next login.
+  - **Other Linux distros:** a tarball (`ais`, the unit, the GNOME
+    extension) and an `install.sh` run from the terminal:
+    `curl -fsSL https://mawceron.github.io/ais/install.sh | bash`.
+    It downloads the latest release tarball, checks its SHA-256
+    against the release's checksum file, installs `~/.local/bin/ais`,
+    the unit in `~/.config/systemd/user/`, and the extension under
+    `~/.local/share/gnome-shell/extensions/` on GNOME, then enables
+    and starts the unit. No root needed.
+  - **Windows:** an NSIS installer, per user and without admin rights,
+    into `%LOCALAPPDATA%\Programs\AIS`. It registers a Task Scheduler
+    task that starts `ais.exe` at logon, adds an entry to "Apps", and
+    its uninstaller removes the task.
+- **Rationale:** Each platform's own startup manager stays the one
+  that starts AIS (ADR-011 on Linux, Task Scheduler on Windows, which,
+  unlike the Startup folder, can restart a task that fails: NFR-3).
+  The installers only put the files in place and register it. The RPM
+  and the NSIS installer (`mingw32-nsis`) build on Fedora, next to the
+  `ais.exe` cross-build, so no Windows machine is needed to release.
+- **Consequences:**
+  - The unit in the repo runs `~/.local/bin/ais`, which the install
+    script and `cargo install --root ~/.local` both use; the RPM
+    rewrites it to `/usr/bin/ais`.
+  - The GNOME extension still has to be enabled by each user
+    (`gnome-extensions enable`); GNOME doesn't let a package do it.
+  - `install.sh` lives in this repo (`packaging/install.sh`); each
+    release copies it to the `ais/` folder of the `mawceron.github.io`
+    site repo, which serves it.
+  - Releases go to GitHub Releases: the RPM, the tarball with its
+    checksum file, and the Windows installer. They're built locally
+    and uploaded with `gh` until there's CI (§9).
+  - A binary linked on Fedora needs Fedora's glibc, too new for
+    Debian stable or Ubuntu LTS. The tarball must be built against an
+    older glibc (e.g. `cargo zigbuild` with a pinned glibc version),
+    chosen when it's implemented.
+  - x86_64 only for now.
+  - Whether Task Scheduler's restart-on-failure fires when `ais.exe`
+    crashes or is killed (rather than only when it fails to launch)
+    is unverified; to be tested on Windows before NFR-3 counts as met
+    there.
 
 ## 8. Risks and open issues
 
@@ -496,10 +550,9 @@ duration (fixed 8s), button size, overlay color.
 - Blocking GNOME Shell keybindings (Alt+Tab, workspace switching) from
   the extension while an overlay is pinned (FR-8 on GNOME).
 - Tray icon on GNOME (needs the AppIndicator extension, or an indicator
-  in our own extension) and on Windows (`Shell_NotifyIcon`).
-- Distro packaging beyond the systemd user unit (ADR-011) + manual
-  `gnome-extensions enable`, and a Windows startup mechanism (Task
-  Scheduler or Startup-folder shortcut), not yet chosen.
+  in our own extension).
+- Packages for distros other than Fedora (deb, AUR, Flatpak) and for
+  architectures other than x86_64; the tarball covers them (ADR-012).
 - Any config fields beyond `time`/`message` (recovery duration, button
   size, color).
 - CI/build pipeline for producing both platform binaries.
