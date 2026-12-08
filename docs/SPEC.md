@@ -206,7 +206,7 @@ In the two-process model (§4.5), "Scheduler" above is the daemon process and
 
 | Mode | Invocation | Lifetime | Responsibilities |
 |---|---|---|---|
-| Daemon | `ais` or `ais daemon` | Started at login, runs until logout | Load/validate config (FR-1, FR-12), poll the clock, spawn one overlay per trigger, supervise it (R-1) |
+| Daemon | `ais` or `ais daemon` | Started at login, runs until logout or Quit | Load/validate config (FR-1, FR-12), poll the clock, spawn one overlay per trigger, supervise it (R-1), show the tray icon (ADR-010) |
 | Overlay | `ais overlay <message>` | One interrupt | Pin, show overlay on every monitor, enforce the 8s recovery window, exit on dismiss. Never reads the config. |
 
 - At most one overlay process exists at a time. Triggers that fire while an
@@ -420,6 +420,34 @@ duration (fixed 8s), button size, overlay color.
   binary is ~9 MB stripped. `iced_layershell` 0.19.1 needs `winit-core`
   pinned to `0.31.0-beta.2` (see `Cargo.toml`).
 
+### ADR-010: Tray icon with status, edit, reload and quit; no pause or snooze
+- **Status:** Accepted
+- **Context:** The daemon has no UI: nothing shows it's running or when
+  the next interrupt is, and changing the config meant restarting it.
+- **Decision:** The daemon shows a tray icon. Tooltip and a disabled
+  first menu entry show the next interrupt (or the config error). Menu:
+  *Edit config* (opens the file with the default app), *Reload config*,
+  *Quit*. No pause, snooze or skip entries (FR-11, ADR-004).
+- **Rationale:** Quitting is a deliberate, visible decision; pausing or
+  snoozing from the tray would be the one-click escape ADR-004 rules out.
+- **Consequences:** Reload follows FR-12: an invalid config is reported
+  in the tray and on stderr, and the running one is kept. Entries that
+  didn't change keep their fired-today state, so a reload can't fire one
+  twice. Quit exits 0, so a startup manager restarting only on failure
+  (NFR-3) won't bring it back. Linux uses StatusNotifierItem (`ksni`, on
+  the zbus already used for D-Bus), shown by KDE, waybar, noctalia and
+  most wlroots bars; with no tray host the daemon runs without one.
+  *Edit config* passes the host's XDG activation token to the editor
+  so it can take focus on Wayland; hosts that don't send one (noctalia,
+  as of 2026-12) leave it unfocused. A token requested from the
+  compositor directly didn't help: it isn't tied to the click.
+- **Icons:** `assets/icons/` holds the app icon (`ais.svg`, `ais.png`) and
+  the tray's symbolic set. The tray shows `ais-symbolic`, and
+  `ais-soon-symbolic` (amber centre) when the next interrupt is 5
+  minutes away or less. The SVGs are embedded and rasterized at runtime
+  with `resvg`, which shares iced's `tiny-skia`. `ais-paused-symbolic` is
+  unused: there's no pause (FR-11).
+
 ## 8. Risks and open issues
 
 | ID | Risk/Issue | Notes |
@@ -435,6 +463,8 @@ duration (fixed 8s), button size, overlay color.
 
 - Blocking GNOME Shell keybindings (Alt+Tab, workspace switching) from
   the extension while an overlay is pinned (FR-8 on GNOME).
+- Tray icon on GNOME (needs the AppIndicator extension, or an indicator
+  in our own extension) and on Windows (`Shell_NotifyIcon`).
 - Installer/packaging beyond a systemd user unit (Linux) + manual
   `gnome-extensions enable`, and a Windows startup mechanism (Task
   Scheduler or Startup-folder shortcut) — mechanism not yet chosen.
