@@ -65,7 +65,7 @@ impl std::error::Error for ConfigError {}
 /// (Windows), `XDG_CONFIG_HOME`, then `HOME` (Linux fallback). No
 /// `cfg(target_os)` needed: `APPDATA` only exists on Windows, and it goes
 /// first because Windows shells like Git Bash also set `HOME`.
-fn config_path() -> Result<PathBuf, ConfigError> {
+pub fn config_path() -> Result<PathBuf, ConfigError> {
     if let Ok(appdata) = env::var("APPDATA") {
         return Ok(PathBuf::from(appdata).join("ais").join("config.toml"));
     }

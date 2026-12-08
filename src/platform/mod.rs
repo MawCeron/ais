@@ -1,7 +1,7 @@
 //! Platform abstraction boundary (NFR-7, ADR-009). The core calls
-//! `run_overlay` and `recovery_pinner`; which surfaces and which `Pinner`
-//! back them is decided here, behind `cfg(target_os)` gates in this file
-//! only.
+//! `run_overlay`, `recovery_pinner` and `Tray`; which surfaces, `Pinner`
+//! and tray back them is decided here, behind `cfg(target_os)` gates in
+//! this file only.
 
 #[cfg(target_os = "linux")]
 pub mod linux;
@@ -45,6 +45,21 @@ pub fn recovery_pinner() -> Result<Option<impl Pinner>> {
 }
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+/// What the user picked in the tray menu (ADR-010). Edit config is
+/// handled by the tray itself; these need the daemon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrayAction {
+    Reload,
+    Quit,
+}
+
+/// Tray icon: `spawn(config_path, actions)`, then `set_status(text, soon)`.
+#[cfg(target_os = "linux")]
+pub use linux::tray::Tray;
+// TODO(step 4): a Windows tray (Shell_NotifyIcon).
+#[cfg(not(target_os = "linux"))]
+pub use stub::Tray;
 
 /// Opaque handle to a native window: a PID on Linux (D-Bus `Pin`/`Unpin`
 /// take a pid), a raw HWND value on Windows.
