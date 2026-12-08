@@ -87,7 +87,7 @@ Single Cargo project, one binary per platform, shared core.
 ### 4.1 Project layout
 
 ```
-attention-interrupt/                     (single Rust project)
+ais/                     (single Rust project)
   src/
     main.rs
     config.rs            (shared - config file loading/validation)
@@ -137,7 +137,7 @@ trait Pinner {
 
 ```mermaid
 flowchart TB
-    subgraph Core["attention-interrupt (Rust) - shared core"]
+    subgraph Core["ais (Rust) - shared core"]
         A[config.rs]
         B[scheduler.rs]
         C[overlay.rs - egui/eframe UI + state machine]
@@ -205,9 +205,9 @@ above is called directly by the core app.
 ## 6. Configuration specification
 
 **Path:**
-- Linux: `$XDG_CONFIG_HOME/attention-interrupt/config.toml`, falling back
-  to `~/.config/attention-interrupt/config.toml`
-- Windows: `%APPDATA%\attention-interrupt\config.toml`
+- Linux: `$XDG_CONFIG_HOME/ais/config.toml`, falling back
+  to `~/.config/ais/config.toml`
+- Windows: `%APPDATA%\ais\config.toml`
 
 **Schema (identical on both platforms):**
 
