@@ -1,3 +1,8 @@
+// No console on Windows: the daemon starts at login and spawns the
+// overlay, and a console window would show behind it, and closing that
+// console would kill the overlay (FR-8). Output then goes nowhere there.
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
 mod config;
 mod daemon;
 mod overlay;
