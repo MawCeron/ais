@@ -20,7 +20,9 @@ enum Message {
     Core(overlay::Message),
 }
 
-pub fn run(message: String) -> Result<(), iced_layershell::Error> {
+/// `keyboard_guarded`: `keyboard_guard` holds the keyboard, so these
+/// surfaces don't take it.
+pub fn run(message: String, keyboard_guarded: bool) -> Result<(), iced_layershell::Error> {
     daemon(move || Overlay::new(message.clone()).with_cursor_refresh(), || "ais-overlay".to_string(), update, view)
         .subscription(|state: &Overlay| state.subscription(false).map(Message::Core))
         .settings(Settings {
@@ -31,7 +33,11 @@ pub fn run(message: String) -> Result<(), iced_layershell::Error> {
                 exclusive_zone: -1,
                 size: Some((0, 0)),
                 // FR-8: input can't reach anything underneath.
-                keyboard_interactivity: KeyboardInteractivity::Exclusive,
+                keyboard_interactivity: if keyboard_guarded {
+                    KeyboardInteractivity::None
+                } else {
+                    KeyboardInteractivity::Exclusive
+                },
                 start_mode: StartMode::AllScreens,
                 ..Default::default()
             },

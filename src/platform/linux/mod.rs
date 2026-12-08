@@ -1,3 +1,4 @@
+pub mod keyboard_guard;
 pub mod layer_shell;
 
 use wayland_client::globals::{GlobalListContents, registry_queue_init};

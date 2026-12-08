@@ -18,6 +18,8 @@ zbus = "5.18"
 # against winit-core beta.4; unpin when iced_layershell releases a fix.
 winit-core = "=0.31.0-beta.2"
 winit-common = "=0.31.0-beta.2"
+wayland-protocols = { version = "0.32", default-features = false, features = ["client", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", default-features = false, features = ["client"] }
 
 [profile.release]
 strip = true

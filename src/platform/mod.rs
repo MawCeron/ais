@@ -14,7 +14,10 @@ pub mod stub;
 #[cfg(target_os = "linux")]
 pub fn run_overlay(message: String) -> Result<()> {
     if linux::has_layer_shell() {
-        linux::layer_shell::run(message)?;
+        let keyboard_guarded = linux::keyboard_guard::start()
+            .inspect_err(|err| eprintln!("ais: compositor shortcuts stay active during the overlay: {err}"))
+            .is_ok();
+        linux::layer_shell::run(message, keyboard_guarded)?;
     } else {
         crate::overlay::windowed::run(linux::DbusPinner::new()?, message)?;
     }

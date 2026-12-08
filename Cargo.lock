@@ -43,6 +43,8 @@ dependencies = [
  "time",
  "toml",
  "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
  "winit-common",
  "winit-core",
  "zbus",
