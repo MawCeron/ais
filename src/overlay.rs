@@ -98,11 +98,10 @@ impl<P: Pinner> OverlayApp<P> {
         }
     }
 
+    /// One `unpin` covers every monitor: it's keyed by the shared pid.
     fn dismiss(&mut self) {
-        for index in 0..self.monitors.len() {
-            if let Err(err) = self.pinner.unpin(self.window_ref) {
-                eprintln!("ais: failed to unpin overlay on monitor {index}: {err}");
-            }
+        if let Err(err) = self.pinner.unpin(self.window_ref) {
+            eprintln!("ais: failed to unpin overlay: {err}");
         }
         self.monitors.clear();
         self.state.dismiss();
