@@ -245,11 +245,15 @@ Interface name: `org.attentioninterrupt.Shell`. Implementation:
 | Win32 call | Purpose |
 |---|---|
 | `EnumDisplayMonitors` | Enumerate connected monitors and geometry (equivalent to Linux's `ListMonitors`) |
-| `SetWindowPos(hwnd, HWND_TOPMOST, ...)` | Force window above all others (equivalent to `Pin`'s always-on-top effect) |
-| `SetWindowLong` (remove `WS_CAPTION`/borders) | Borderless fullscreen presentation |
+| `EnumWindows` + `GetWindowThreadProcessId` + `GetWindowTextW` | Find the overlay's own `ais-overlay-<i>` windows, as the GNOME extension does |
+| `SetWindowPos(hwnd, HWND_TOPMOST, ...)` | Move the window onto its monitor and above all others (equivalent to `Pin`) |
 | `SetWindowPos(hwnd, HWND_NOTOPMOST, ...)` | Release always-on-top (equivalent to `Unpin`) |
+| `SetWindowsHookExW(WH_KEYBOARD_LL, ...)` | FR-8: swallow every keystroke while the overlay runs (Alt+Tab, Windows key, Alt+F4). Ctrl+Alt+Del can't be hooked. |
 
-No service/extension/IPC layer is required on this backend — everything
+Borderless fullscreen comes from iced's window settings. The binary uses
+the Windows GUI subsystem, so no console window appears at login or
+behind the overlay, where closing it would kill the overlay. No
+service/extension/IPC layer is required on this backend: everything
 above is called directly by the core app.
 
 ### 5.3 Daemon to overlay contract (same binary, no IPC)
@@ -473,7 +477,8 @@ duration (fixed 8s), button size, overlay color.
 | R-2 | GNOME Shell extension APIs have changed across versions (e.g. the GNOME 45 ES module change). Compatibility commitment is for Fedora 44's shipped GNOME version, GNOME 50, only. | Documented in NFR-10; no multi-version support planned yet. |
 | R-3 | A fullscreen, forced, 8-second unskippable block could be disruptive in certain contexts (e.g., during a call/screen-share). | Out of scope by owner's request, noted for completeness — no override planned. |
 | R-4 | Exact `Meta`/`Shell` GJS API calls are drafted from general knowledge, not yet verified against a live GNOME 50 Shell API reference. | To be verified during implementation. |
-| R-5 | Exact Win32 API behavior for borderless-fullscreen-topmost across multiple monitors (DPI scaling, taskbar auto-hide interactions) is drafted from general knowledge, not yet verified against a live Windows 10/11 environment. | To be verified during implementation. |
+| R-5 | Exact Win32 API behavior for borderless-fullscreen-topmost across multiple monitors (DPI scaling, taskbar auto-hide interactions) is drafted from general knowledge. | Closed: verified on Windows. Two monitors and the taskbar are covered, also at 125% scaling, and an auto-hiding taskbar stays hidden. |
+| R-7 | A low-level keyboard hook only blocks keys that reach it, and another program's hook can see them first. On a clean Windows install with RustDesk running, Alt+Tab opened the task switcher before reaching AIS's hook (the Windows key was blocked). RustDesk's source has such a hook. | Accepted. Not reproducible without RustDesk running; to be confirmed at the machine. If it matters, take the foreground back whenever it leaves the overlay. |
 | R-6 | egui issue #4458: `with_always_on_top` causes incorrect rendering when window size equals screen size — exactly the case for every overlay window here. | Closed: egui was replaced by iced (ADR-009). |
 
 ## 9. Explicitly deferred
