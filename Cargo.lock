@@ -159,6 +159,7 @@ dependencies = [
  "serde",
  "time",
  "toml",
+ "zbus",
 ]
 
 [[package]]

@@ -1,9 +1,19 @@
 //! Platform abstraction boundary (NFR-7). The shared core depends only on
 //! the `Pinner` trait defined here; OS-specific implementations live in
-//! their own modules, added behind `cfg(target_os)` gates in this file
-//! once they exist (see spec ADR-003, ADR-007).
+//! their own modules, behind `cfg(target_os)` gates in this file only
+//! (see spec ADR-003, ADR-007).
 
+#[cfg(target_os = "linux")]
+pub mod linux;
 pub mod stub;
+
+/// The backend for the OS being built. The only `cfg(target_os)` switch
+/// the core sees is behind this alias (NFR-7).
+#[cfg(target_os = "linux")]
+pub type NativePinner = linux::DbusPinner;
+// TODO(step 4): platform::windows.
+#[cfg(not(target_os = "linux"))]
+pub type NativePinner = stub::StubPinner;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
