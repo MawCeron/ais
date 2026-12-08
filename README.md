@@ -10,9 +10,30 @@ with a shared core and a small platform abstraction for OS-specific window
 control.
 
 **Status:** early development: config, scheduler, daemon/overlay modes and
-the overlay UI work; platform backends are still a no-op stub. See
+the overlay UI and the Linux backend are implemented; Windows is still a
+no-op stub. See
 [`docs/SPEC.md`](docs/SPEC.md) for the full specification (requirements,
 architecture, D-Bus/Win32 interfaces, and design decisions).
+
+## Linux setup (GNOME 50)
+
+The Linux backend needs the companion GNOME Shell extension:
+
+```sh
+cp -r gnome-extension ~/.local/share/gnome-shell/extensions/ais@mawceron.github.io
+# log out and back in (Wayland can't reload the Shell), then:
+gnome-extensions enable ais@mawceron.github.io
+```
+
+Then put your schedule in `~/.config/ais/config.toml`:
+
+```toml
+[[interrupt]]
+time = "12:30"
+message = "Lunch time. Step away."
+```
+
+and run `ais`.
 
 ## License
 
