@@ -22,7 +22,7 @@ fn main() {
             daemon::run(config, native_pinner())
         }
         ["overlay", message] => {
-            if let Err(err) = overlay::run(native_pinner(), message.to_string()) {
+            if let Err(err) = overlay::windowed::run(native_pinner(), message.to_string()) {
                 eprintln!("ais: overlay failed: {err}");
                 std::process::exit(1);
             }
