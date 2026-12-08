@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Document status** | Draft — planning only, no implementation exists |
-| **Component scope** | Single cross-platform project: Linux (Fedora 44, GNOME, Wayland) + Windows |
+| **Document status** | Draft, partially implemented (Windows backend pending) |
+| **Component scope** | Single cross-platform project: Linux (Wayland: GNOME 50, and layer-shell compositors such as Sway, Hyprland, KDE, Umbriel) + Windows |
 | **Author** | Mauricio Cerón |
-| **Version** | 0.5 |
+| **Version** | 0.6 |
 
 ---
 
@@ -19,10 +19,11 @@ mandatory recovery window, and returns control to the user.
 
 ### 1.2 Scope
 In scope: single-user, single-machine desktop application targeting both
-Linux (Fedora 44, GNOME, Wayland) and Windows, built as **one Rust project**
-with a shared core and a platform abstraction layer for the
-OS-specific window-control operations. Includes the Linux-only GNOME Shell
-extension companion required by the Linux platform backend.
+Linux (Wayland) and Windows, built as **one Rust project** with a shared
+core and a platform abstraction layer for the OS-specific window-control
+operations. On Linux, compositors with `wlr-layer-shell` need nothing
+else; GNOME, which lacks it, needs the GNOME Shell extension companion
+included here (ADR-009).
 
 Out of scope (this document): telemetry/analytics, networked/multi-device
 functionality, macOS support, any accessibility accommodation beyond what's
@@ -60,7 +61,7 @@ Platform-neutral unless marked otherwise.
 | FR-10 | The system SHALL NOT persist, log, or expose any record of interrupt occurrences, dismissal times, or hyperfocus duration. | Must |
 | FR-11 | The system SHALL NOT implement escalation levels, snooze, or skip functionality. | Must (explicit exclusion) |
 | FR-12 | The system SHALL fail to start (with a clear error) if the config file is missing or malformed, rather than starting with silent defaults. | Should |
-| FR-13 | On Linux, window pinning/placement SHALL be delegated to the GNOME Shell extension over D-Bus. | Must (Linux) |
+| FR-13 | On Linux, the overlay SHALL use `wlr-layer-shell` surfaces on the Overlay layer when the compositor offers them; otherwise (GNOME) window pinning/placement SHALL be delegated to the GNOME Shell extension over D-Bus. | Must (Linux) |
 | FR-14 | On Windows, window pinning/placement SHALL be performed in-process via native Win32 APIs, with no companion process required. | Must (Windows) |
 | FR-15 | The core application logic (config parsing, scheduling, overlay state machine, UI rendering) SHALL be identical across both platforms, isolated from platform-specific code via a single abstraction boundary. | Must |
 
@@ -74,10 +75,10 @@ Platform-neutral unless marked otherwise.
 | NFR-4 (Reliability) | A crash during an active overlay SHOULD NOT leave the desktop in a permanently blocked state (see Risk R-1, §8). | Must |
 | NFR-5 (Security/Privacy) | No network access is required or permitted by the core application. All IPC (Linux) is local (session D-Bus only). | Must |
 | NFR-6 (Security) | The D-Bus interface (Linux) SHALL only be reachable on the user's own session bus, not system-wide. | Must |
-| NFR-7 (Portability) | All OS-specific code SHALL live behind a single `platform` module boundary (one trait, one implementation per OS), so the shared core never contains `cfg(target_os)` branching directly. | Must |
+| NFR-7 (Portability) | All OS-specific code SHALL live behind a single `platform` module boundary, so the shared core never contains `cfg(target_os)` branching directly. | Must |
 | NFR-8 (Maintainability) | The D-Bus interface between app and GNOME extension SHALL be versioned/documented so either side can evolve independently. | Should |
 | NFR-9 (Usability) | Message text SHALL be user-configurable without recompilation, identically on both platforms. | Must |
-| NFR-10 (Compatibility) | Linux target is Fedora 44 (ships GNOME 50) / Wayland session — GNOME 50 ships with no X11 compatibility code, so Wayland is effectively the only supported session on this target. No support commitment for GNOME versions where the Shell extension API differs materially from GNOME 50. Windows target is current-stable Windows 10/11. | Should |
+| NFR-10 (Compatibility) | Linux target is Fedora 44 (ships GNOME 50) / Wayland session — GNOME 50 ships with no X11 compatibility code, so Wayland is effectively the only supported session on this target. No support commitment for GNOME versions where the Shell extension API differs materially from GNOME 50. Other Linux targets: any Wayland compositor implementing `zwlr_layer_shell_v1` (verified on Umbriel). Windows target is current-stable Windows 10/11. | Should |
 | NFR-11 (Consistency) | Overlay timing (8s wait), button behavior, and message rendering SHALL look and behave identically across platforms, so the user's experience doesn't differ by OS. | Must |
 
 ## 4. Architecture overview
@@ -96,18 +97,30 @@ ais/                     (single Rust project)
     daemon.rs            (daemon mode - poll loop, spawns/supervises overlay)
     config.rs            (shared - config file loading/validation)
     scheduler.rs          (shared - clock-time trigger logic)
-    overlay.rs            (shared - egui/eframe UI, state machine)
+    overlay/
+      mod.rs            (shared - iced state, messages, view)
+      windowed.rs       (shared - runner: fullscreen windows + Pinner)
     platform/
-      mod.rs            (shared trait: Pinner)
-      linux.rs          (Linux backend: D-Bus client to GNOME Shell extension)
+      mod.rs            (run_overlay / recovery_pinner, Pinner trait)
+      linux/mod.rs      (backend selection, D-Bus Pinner for GNOME)
+      linux/layer_shell.rs (runner: layer-shell surfaces, no Pinner)
       windows.rs        (Windows backend: direct Win32 calls)
   gnome-extension/         (Linux-only companion; separate packaging, not part of the Cargo build)
 ```
 
 ### 4.2 Platform abstraction
 
-A single trait defines what any platform backend must provide; the shared
-core depends only on this trait, never on OS-specific types directly.
+The core calls two functions in `platform`: `run_overlay(message)` and
+`recovery_pinner()`. Behind them, each platform picks how the overlay's
+surfaces are made (ADR-009):
+
+| Session | Surfaces | Pinner |
+|---|---|---|
+| Linux, compositor offers `zwlr_layer_shell_v1` | One layer surface per output, Overlay layer, exclusive keyboard | None needed |
+| Linux, GNOME (no layer-shell) | Fullscreen windows (`overlay::windowed`) | D-Bus to GNOME extension |
+| Windows | Fullscreen windows (`overlay::windowed`) | Win32 |
+
+Where windows are used, they're forced above everything by a `Pinner`:
 
 ```rust
 trait Pinner {
@@ -123,19 +136,19 @@ trait Pinner {
 }
 ```
 
-- **Linux backend (`platform::linux`):** implements `Pinner` by making
-  D-Bus calls to the GNOME Shell extension (see §5.1). Required because
-  Wayland/Mutter give sandboxed clients no direct capability to
-  self-position or force-above-everything (see ADR-003).
+- **Linux layer-shell (`platform::linux::layer_shell`):** no `Pinner`.
+  The compositor itself keeps Overlay-layer surfaces above everything,
+  on every workspace. Chosen at runtime when the compositor advertises
+  `zwlr_layer_shell_v1`.
+- **Linux GNOME (`platform::linux::DbusPinner`):** implements `Pinner` by
+  making D-Bus calls to the GNOME Shell extension (see §5.1). Required
+  because Mutter offers neither layer-shell nor any other way for a
+  client to self-position or force-above-everything (see ADR-003).
 - **Windows backend (`platform::windows`):** implements `Pinner` directly,
   in-process, via Win32 (`SetWindowPos` with `HWND_TOPMOST`,
   `EnumDisplayMonitors` for monitor geometry). No companion process needed
   — Win32 grants this capability to any application directly (see
   ADR-007).
-- **egui's `ViewportBuilder::with_always_on_top()` is intentionally never
-  used** on either platform (see ADR-002) — "above everything" is always
-  achieved through the platform `Pinner`, not through egui's own viewport
-  flags.
 
 ### 4.3 Component diagram
 
@@ -144,13 +157,14 @@ flowchart TB
     subgraph Core["ais (Rust) - shared core"]
         A[config.rs]
         B[scheduler.rs]
-        C[overlay.rs - egui/eframe UI + state machine]
+        C[overlay - iced UI + state]
     end
 
-    Core -->|Pinner trait| Trait{{Pinner}}
+    Core -->|run_overlay| Sel{{platform}}
 
-    Trait --> Linux[platform::linux<br/>D-Bus client]
-    Trait --> Windows[platform::windows<br/>direct Win32 calls]
+    Sel -->|layer-shell compositor| LS[platform::linux::layer_shell<br/>Overlay-layer surfaces]
+    Sel -->|GNOME| Linux[overlay::windowed + DbusPinner]
+    Sel -->|Windows| Windows[overlay::windowed + Win32 Pinner]
 
     Linux -->|D-Bus, session bus| Ext[GNOME Shell Extension - GJS<br/>org.attentioninterrupt.Shell]
     Windows -->|in-process calls| Win32[Win32 API<br/>SetWindowPos / EnumDisplayMonitors]
@@ -161,7 +175,7 @@ flowchart TB
 ```mermaid
 sequenceDiagram
     participant S as Scheduler
-    participant O as Overlay (egui state machine)
+    participant O as Overlay (iced)
     participant P as Pinner (platform backend)
     participant U as User
 
@@ -274,7 +288,7 @@ duration (fixed 8s), button size, overlay color.
   Cargo simplifies dependency/build and cross-platform target story.
 
 ### ADR-002: GUI toolkit — egui/eframe
-- **Status:** Accepted
+- **Status:** Superseded by ADR-009
 - **Context:** Needed real widgets (a clickable button) without pulling in
   a heavyweight framework (Qt) or a webview-based one (Electron/Tauri
   explicitly rejected — "no web embedded").
@@ -373,6 +387,32 @@ duration (fixed 8s), button size, overlay color.
   interrupts. Re-evaluate ADR-002 alternatives (e.g. iced) against this
   model rather than the single-process one.
 
+### ADR-009: layer-shell on non-GNOME Linux, and iced + tiny-skia for the UI
+- **Status:** Accepted (supersedes ADR-002)
+- **Context:** The GNOME extension only covers GNOME. Most other Wayland
+  compositors (Sway, Hyprland, river, labwc, niri, KDE, COSMIC, Umbriel)
+  implement `wlr-layer-shell`, which lets a client put a surface on the
+  Overlay layer of each output, above fullscreen windows and on every
+  workspace, with exclusive keyboard focus. eframe/winit can't create
+  layer-shell surfaces; iced can, through `iced_layershell`.
+- **Options considered:** (1) `wlr-layer-shell`; (2) `ext-session-lock-v1`,
+  the lock-screen protocol (rejected: if the client crashes the
+  compositor keeps the session locked by design, the opposite of R-1);
+  (3) per-compositor IPC (sway IPC, Hyprland socket; rejected: one
+  integration per compositor).
+- **Decision:** Use layer-shell when the compositor advertises
+  `zwlr_layer_shell_v1`, detected at overlay start; otherwise fall back
+  to fullscreen windows + `Pinner` (GNOME extension, Win32). Replace
+  egui/eframe with iced 0.14, rendered on the CPU with tiny-skia (no
+  wgpu/GL).
+- **Consequences:** The platform boundary moves from "a `Pinner` for
+  every OS" to "a way to make surfaces"; only the windowed path needs a
+  `Pinner`. On layer-shell, an overlay that dies takes its surfaces with
+  it, so R-1 can't happen there. The egui bugs behind ADR-002's
+  `with_always_on_top` rule (#4091, #4458, R-6) no longer apply. Release
+  binary is ~9 MB stripped. `iced_layershell` 0.19.1 needs `winit-core`
+  pinned to `0.31.0-beta.2` (see `Cargo.toml`).
+
 ## 8. Risks and open issues
 
 | ID | Risk/Issue | Notes |
@@ -382,7 +422,7 @@ duration (fixed 8s), button size, overlay color.
 | R-3 | A fullscreen, forced, 8-second unskippable block could be disruptive in certain contexts (e.g., during a call/screen-share). | Out of scope by owner's request, noted for completeness — no override planned. |
 | R-4 | Exact `Meta`/`Shell` GJS API calls are drafted from general knowledge, not yet verified against a live GNOME 50 Shell API reference. | To be verified during implementation. |
 | R-5 | Exact Win32 API behavior for borderless-fullscreen-topmost across multiple monitors (DPI scaling, taskbar auto-hide interactions) is drafted from general knowledge, not yet verified against a live Windows 10/11 environment. | To be verified during implementation. |
-| R-6 | egui issue #4458: `with_always_on_top` causes incorrect rendering when window size equals screen size — exactly the case for every overlay window here. | Mitigated by design: egui's `with_always_on_top()` is never used (see ADR-002, §4.2); "above everything" is delegated entirely to the platform `Pinner`. Still worth re-testing if egui is ever upgraded, in case the fullscreen-sizing path alone triggers related rendering issues even without the flag. |
+| R-6 | egui issue #4458: `with_always_on_top` causes incorrect rendering when window size equals screen size — exactly the case for every overlay window here. | Closed: egui was replaced by iced (ADR-009). |
 
 ## 9. Explicitly deferred
 
