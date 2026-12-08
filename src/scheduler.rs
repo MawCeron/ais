@@ -35,6 +35,19 @@ impl Scheduler {
         }
         triggered
     }
+
+    /// The interrupt that fires next after `now`: the earliest one still
+    /// due today, otherwise the earliest one tomorrow.
+    pub fn next_after(&self, now: OffsetDateTime) -> Option<(Time, &str)> {
+        let today = now.date();
+        let minute = (now.hour(), now.minute());
+        let entries = || self.interrupts.iter().zip(&self.last_fired);
+        entries()
+            .filter(|((time, _), fired)| **fired != Some(today) && (time.hour(), time.minute()) >= minute)
+            .map(|((time, message), _)| (*time, message.as_str()))
+            .min_by_key(|(time, _)| *time)
+            .or_else(|| entries().map(|((time, message), _)| (*time, message.as_str())).min_by_key(|(time, _)| *time))
+    }
 }
 
 #[cfg(test)]
@@ -75,6 +88,17 @@ mod tests {
     fn ignores_non_matching_time() {
         let mut sched = Scheduler::new(vec![interrupt("12:30", "Lunch")]);
         assert_eq!(sched.poll(datetime!(2026-08-06 12:31:00 UTC)), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn next_is_earliest_still_due_today() {
+        let mut sched = Scheduler::new(vec![interrupt("17:00", "Checkout"), interrupt("09:00", "Standup")]);
+        assert_eq!(sched.next_after(datetime!(2026-08-06 08:00:00 UTC)).map(|n| n.1), Some("Standup"));
+        assert_eq!(sched.next_after(datetime!(2026-08-06 10:00:00 UTC)).map(|n| n.1), Some("Checkout"));
+        sched.poll(datetime!(2026-08-06 17:00:00 UTC));
+        // Fired today: next is tomorrow's earliest.
+        assert_eq!(sched.next_after(datetime!(2026-08-06 17:00:30 UTC)).map(|n| n.1), Some("Standup"));
+        assert_eq!(Scheduler::new(vec![]).next_after(datetime!(2026-08-06 10:00:00 UTC)), None);
     }
 
     #[test]
