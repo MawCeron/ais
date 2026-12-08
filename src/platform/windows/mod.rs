@@ -140,3 +140,10 @@ pub fn block_keyboard() -> Result<()> {
         Err(_) => Err("keyboard hook thread died".into()),
     }
 }
+
+/// A blocking error dialog, for `platform::fatal`.
+pub fn error_dialog(message: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    let wide = |text: &str| text.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    unsafe { MessageBoxW(ptr::null_mut(), wide(message).as_ptr(), wide("AIS").as_ptr(), MB_OK | MB_ICONERROR) };
+}

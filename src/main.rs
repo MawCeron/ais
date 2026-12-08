@@ -1,6 +1,7 @@
 // No console on Windows: the daemon starts at login and spawns the
 // overlay, and a console window would show behind it, and closing that
-// console would kill the overlay (FR-8). Output then goes nowhere there.
+// console would kill the overlay (FR-8). Fatal errors show a dialog
+// there instead (`platform::fatal`).
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod config;
@@ -19,25 +20,16 @@ fn main() {
         [] | ["daemon"] => {
             // FR-12: fail loudly on a missing/malformed config rather than
             // starting with silent defaults.
-            let config = Config::load().unwrap_or_else(|err| {
-                eprintln!("ais: {err}");
-                std::process::exit(1);
-            });
-            let pinner = platform::recovery_pinner().unwrap_or_else(|err| {
-                eprintln!("ais: cannot initialize platform backend: {err}");
-                std::process::exit(1);
-            });
+            let config = Config::load().unwrap_or_else(|err| platform::fatal(&format!("ais: {err}"), 1));
+            let pinner = platform::recovery_pinner()
+                .unwrap_or_else(|err| platform::fatal(&format!("ais: cannot initialize platform backend: {err}"), 1));
             daemon::run(config, pinner)
         }
         ["overlay", message] => {
             if let Err(err) = platform::run_overlay(message.to_string()) {
-                eprintln!("ais: overlay failed: {err}");
-                std::process::exit(1);
+                platform::fatal(&format!("ais: overlay failed: {err}"), 1);
             }
         }
-        _ => {
-            eprintln!("{USAGE}");
-            std::process::exit(2);
-        }
+        _ => platform::fatal(USAGE, 2),
     }
 }

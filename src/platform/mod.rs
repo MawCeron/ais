@@ -46,6 +46,16 @@ pub fn recovery_pinner() -> Result<Option<impl Pinner>> {
     Ok(Some(windows::Win32Pinner))
 }
 
+/// Reports an error the process can't go on from and exits with `code`.
+/// On stderr everywhere (the journal under systemd); on Windows, where
+/// there's no console, also in a dialog (FR-12: fail loudly).
+pub fn fatal(message: &str, code: i32) -> ! {
+    eprintln!("{message}");
+    #[cfg(target_os = "windows")]
+    windows::error_dialog(message);
+    std::process::exit(code)
+}
+
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// What the user picked in the tray menu (ADR-010). Edit config is
