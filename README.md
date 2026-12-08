@@ -9,7 +9,8 @@ dismiss or bypass it, then shows a dismiss button at a random position.
 with a shared core and a small platform abstraction for OS-specific window
 control.
 
-**Status:** planning only — no functionality is implemented yet. See
+**Status:** early development: config, scheduler, daemon/overlay modes and
+the overlay UI work; platform backends are still a no-op stub. See
 [`docs/SPEC.md`](docs/SPEC.md) for the full specification (requirements,
 architecture, D-Bus/Win32 interfaces, and design decisions).
 
