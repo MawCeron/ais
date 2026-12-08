@@ -1,19 +1,45 @@
-//! Platform abstraction boundary (NFR-7). The shared core depends only on
-//! the `Pinner` trait defined here; OS-specific implementations live in
-//! their own modules, behind `cfg(target_os)` gates in this file only
-//! (see spec ADR-003, ADR-007).
+//! Platform abstraction boundary (NFR-7, ADR-009). The core calls
+//! `run_overlay` and `recovery_pinner`; which surfaces and which `Pinner`
+//! back them is decided here, behind `cfg(target_os)` gates in this file
+//! only.
 
 #[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(not(target_os = "linux"))]
 pub mod stub;
 
-/// The backend for the OS being built. The only `cfg(target_os)` switch
-/// the core sees is behind this alias (NFR-7).
+/// Shows one interrupt (overlay mode) with whatever this OS and session
+/// support: layer-shell surfaces where the compositor offers them,
+/// otherwise fullscreen windows pinned by the native `Pinner`.
 #[cfg(target_os = "linux")]
-pub type NativePinner = linux::DbusPinner;
+pub fn run_overlay(message: String) -> Result<()> {
+    if linux::has_layer_shell() {
+        linux::layer_shell::run(message)?;
+    } else {
+        crate::overlay::windowed::run(linux::DbusPinner::new()?, message)?;
+    }
+    Ok(())
+}
+
 // TODO(step 4): platform::windows.
 #[cfg(not(target_os = "linux"))]
-pub type NativePinner = stub::StubPinner;
+pub fn run_overlay(message: String) -> Result<()> {
+    crate::overlay::windowed::run(stub::StubPinner, message)?;
+    Ok(())
+}
+
+/// The `Pinner` the daemon uses to release a crashed overlay's pin (R-1),
+/// or `None` when overlays aren't pinned at all (layer-shell surfaces
+/// die with their process).
+#[cfg(target_os = "linux")]
+pub fn recovery_pinner() -> Result<Option<impl Pinner>> {
+    if linux::has_layer_shell() { Ok(None) } else { Ok(Some(linux::DbusPinner::new()?)) }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn recovery_pinner() -> Result<Option<impl Pinner>> {
+    Ok(Some(stub::StubPinner))
+}
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 

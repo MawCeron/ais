@@ -1,6 +1,7 @@
 //! Overlay core (FR-3 to FR-8): state, messages and view, independent of
-//! how the fullscreen surfaces get created. The `windowed` runner drives
-//! it with ordinary fullscreen windows pinned through a `Pinner`.
+//! how the fullscreen surfaces get created. Two runners drive it:
+//! layer-shell surfaces (`platform::linux::layer_shell`) and ordinary
+//! fullscreen windows pinned through a `Pinner` (`windowed`).
 
 pub mod windowed;
 

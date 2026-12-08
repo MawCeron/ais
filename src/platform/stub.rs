@@ -4,13 +4,6 @@ use super::{MonitorInfo, Pinner, Result, WindowRef};
 /// for `platform::windows` until step 4 lands.
 pub struct StubPinner;
 
-impl StubPinner {
-    #[allow(dead_code, reason = "only the NativePinner on non-Linux targets")]
-    pub fn new() -> super::Result<Self> {
-        Ok(StubPinner)
-    }
-}
-
 impl Pinner for StubPinner {
     fn pin(&self, window_ref: WindowRef, monitor_index: usize) -> Result<()> {
         eprintln!("[stub] pin({window_ref:?}, monitor {monitor_index})");

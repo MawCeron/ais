@@ -11,7 +11,13 @@ time = { version = "0.3.55", features = ["parsing", "macros", "local-offset"] }
 toml = "1.1.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+iced_layershell = { version = "0.19.1", default-features = false }
+wayland-client = { version = "0.31", default-features = false }
 zbus = "5.18"
+# ponytail: iced_exdevtools 0.19.1 (via iced_layershell) doesn't compile
+# against winit-core beta.4; unpin when iced_layershell releases a fix.
+winit-core = "=0.31.0-beta.2"
+winit-common = "=0.31.0-beta.2"
 
 [profile.release]
 strip = true

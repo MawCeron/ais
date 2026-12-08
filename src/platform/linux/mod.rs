@@ -1,3 +1,7 @@
+pub mod layer_shell;
+
+use wayland_client::globals::{GlobalListContents, registry_queue_init};
+use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use zbus::blocking::Connection;
 
 use super::{MonitorInfo, Pinner, Result, WindowRef};
@@ -42,6 +46,27 @@ impl Pinner for DbusPinner {
         let raw: Vec<(i32, u32, u32, i32, i32)> = reply.body().deserialize()?;
         Ok(raw.into_iter().map(|(index, width, height, x, y)| MonitorInfo { index, width, height, x, y }).collect())
     }
+}
+
+/// Whether the running Wayland compositor offers `wlr-layer-shell`.
+/// False on GNOME (which doesn't implement it) and outside Wayland.
+pub fn has_layer_shell() -> bool {
+    struct Probe;
+    impl wayland_client::Dispatch<WlRegistry, GlobalListContents> for Probe {
+        fn event(
+            _: &mut Self,
+            _: &WlRegistry,
+            _: wl_registry::Event,
+            _: &GlobalListContents,
+            _: &wayland_client::Connection,
+            _: &wayland_client::QueueHandle<Self>,
+        ) {
+        }
+    }
+
+    let Ok(conn) = wayland_client::Connection::connect_to_env() else { return false };
+    let Ok((globals, _queue)) = registry_queue_init::<Probe>(&conn) else { return false };
+    globals.contents().with_list(|list| list.iter().any(|g| g.interface == "zwlr_layer_shell_v1"))
 }
 
 #[cfg(test)]

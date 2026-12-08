@@ -15,7 +15,7 @@ const POLL_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Daemon mode (spec §4.5): owns the config and the clock, spawns one
 /// `ais overlay <message>` child per trigger and supervises it (§5.3).
-pub fn run(config: Config, pinner: impl Pinner) -> ! {
+pub fn run(config: Config, pinner: Option<impl Pinner>) -> ! {
     let mut scheduler = Scheduler::new(config.interrupts);
     let mut queue: VecDeque<String> = VecDeque::new();
     let mut active: Option<Child> = None;
@@ -34,8 +34,10 @@ pub fn run(config: Config, pinner: impl Pinner) -> ! {
                         // R-1: overlay died without dismissing; release its pin.
                         // Deliberately not relaunched, so a crash loop can't
                         // turn into a permanent block.
-                        eprintln!("ais: overlay exited abnormally ({status}), unpinning");
-                        if let Err(err) = pinner.unpin(WindowRef(child.id() as u64)) {
+                        eprintln!("ais: overlay exited abnormally ({status})");
+                        if let Some(pinner) = &pinner
+                            && let Err(err) = pinner.unpin(WindowRef(child.id() as u64))
+                        {
                             eprintln!("ais: unpin after overlay failure failed: {err}");
                         }
                     }
