@@ -16,18 +16,53 @@ implemented; Windows is still a no-op stub. See
 [`docs/SPEC.md`](docs/SPEC.md) for the full specification (requirements,
 architecture, D-Bus/Win32 interfaces, and design decisions).
 
-## Linux setup
+## Install
 
-On compositors with layer-shell (Sway, Hyprland, KDE, Umbriel, ...) there's
-nothing extra to install. GNOME 50 needs the companion Shell extension:
+**Fedora:** install the RPM from the
+[latest release](https://github.com/MawCeron/ais/releases/latest):
+
+```sh
+sudo dnf install ./ais-*.x86_64.rpm
+```
+
+It starts at your next login. To start it right away, or again after
+*Quit*, open **AIS** from your app launcher.
+To build the RPM yourself: `packaging/rpm/build.sh`.
+
+**From source:** install the binary to `~/.local/bin` and enable the
+systemd user unit:
+
+```sh
+cargo install --path . --root ~/.local
+install -Dm644 packaging/systemd/ais.service ~/.config/systemd/user/ais.service
+systemctl --user daemon-reload
+systemctl --user enable --now ais.service
+```
+
+For the app-launcher entry, also copy `packaging/ais.desktop` to
+`~/.local/share/applications/` and `assets/icons/ais.svg` to
+`~/.local/share/icons/hicolor/scalable/apps/`.
+
+The unit needs a session that starts `graphical-session.target` (GNOME,
+KDE, Umbriel, or wlroots compositors launched through uwsm). Otherwise,
+run `ais` from your compositor's autostart. It restarts after a crash,
+and logs go to `journalctl --user -u ais`.
+
+**GNOME 50** also needs the companion Shell extension. The RPM installs
+it; from source, copy it yourself:
 
 ```sh
 cp -r gnome-extension ~/.local/share/gnome-shell/extensions/ais@mawceron.github.io
-# log out and back in (Wayland can't reload the Shell), then:
-gnome-extensions enable ais@mawceron.github.io
 ```
 
-Then put your schedule in `~/.config/ais/config.toml`:
+Then log out and back in (Wayland can't reload the Shell) and run
+`gnome-extensions enable ais@mawceron.github.io`. Compositors with
+layer-shell (Sway, Hyprland, KDE, Umbriel, ...) need nothing extra.
+
+## Configure
+
+Put your schedule in `~/.config/ais/config.toml`
+(`%APPDATA%\ais\config.toml` on Windows):
 
 ```toml
 [[interrupt]]
@@ -35,20 +70,8 @@ time = "12:30"
 message = "Lunch time. Step away."
 ```
 
-To start it at login and have it restart after a crash, install it with
-cargo and enable the systemd user unit:
-
-```sh
-cargo install --path .
-install -Dm644 packaging/systemd/ais.service ~/.config/systemd/user/ais.service
-systemctl --user daemon-reload
-systemctl --user enable --now ais.service
-```
-
-This needs a session that starts `graphical-session.target` (GNOME, KDE,
-Umbriel, or wlroots compositors launched through uwsm). Otherwise, run
-`ais` from your compositor's autostart. Logs go to
-`journalctl --user -u ais`.
+The tray menu's *Edit config* opens it, and *Reload config* applies
+changes without a restart.
 
 ## License
 

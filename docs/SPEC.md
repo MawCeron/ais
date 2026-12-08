@@ -492,9 +492,10 @@ duration (fixed 8s), button size, overlay color.
     `/usr/lib/systemd/user/` (`ExecStart=/usr/bin/ais`), a preset
     enabling it, and the GNOME extension in
     `/usr/share/gnome-shell/extensions/`. `%systemd_user_post` applies
-    the preset, so AIS starts at each user's next login.
-  - **Other Linux distros:** a tarball (`ais`, the unit, the GNOME
-    extension) and an `install.sh` run from the terminal:
+    the preset, so AIS starts at each user's next login. An app
+    launcher entry (`ais.desktop`) starts the unit again after Quit.
+  - **Other Linux distros:** a tarball (`ais`, the unit, the launcher
+    and its icon, the GNOME extension) and an `install.sh` run from the terminal:
     `curl -fsSL https://mawceron.github.io/ais/install.sh | bash`.
     It downloads the latest release tarball, checks its SHA-256
     against the release's checksum file, installs `~/.local/bin/ais`,
