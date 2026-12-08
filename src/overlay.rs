@@ -1,4 +1,3 @@
-use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
@@ -64,18 +63,19 @@ struct OverlayApp<P: Pinner> {
     // on the extension side is a platform::linux concern (step 3), not
     // this state machine's.
     window_ref: WindowRef,
-    trigger_rx: Receiver<String>,
+    /// The interrupt this process was launched for; taken on first frame.
+    pending: Option<String>,
     state: OverlayState,
     monitors: Vec<MonitorInfo>,
     rng: rand::rngs::ThreadRng,
 }
 
 impl<P: Pinner> OverlayApp<P> {
-    fn new(pinner: P, trigger_rx: Receiver<String>) -> Self {
+    fn new(pinner: P, message: String) -> Self {
         OverlayApp {
             pinner,
             window_ref: WindowRef(std::process::id() as u64),
-            trigger_rx,
+            pending: Some(message),
             state: OverlayState::Idle,
             monitors: Vec::new(),
             rng: rand::rng(),
@@ -93,18 +93,28 @@ impl<P: Pinner> OverlayApp<P> {
                 self.monitors = monitors;
                 self.state = OverlayState::trigger(message, Instant::now());
             }
-            Ok(_) => eprintln!("ais: interrupt skipped, no monitors reported"),
-            Err(err) => eprintln!("ais: interrupt skipped, failed to list monitors: {err}"),
+            // Exit non-zero so the daemon sees the interrupt didn't happen.
+            Ok(_) => {
+                eprintln!("ais: interrupt skipped, no monitors reported");
+                std::process::exit(1);
+            }
+            Err(err) => {
+                eprintln!("ais: interrupt skipped, failed to list monitors: {err}");
+                std::process::exit(1);
+            }
         }
     }
 
     /// One `unpin` covers every monitor: it's keyed by the shared pid.
-    fn dismiss(&mut self) {
+    fn dismiss(&mut self, ctx: &egui::Context) {
         if let Err(err) = self.pinner.unpin(self.window_ref) {
             eprintln!("ais: failed to unpin overlay: {err}");
         }
         self.monitors.clear();
         self.state.dismiss();
+        // One interrupt per process (spec §4.5): closing the root viewport
+        // ends `run_native`, and the process exits 0.
+        ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
     }
 }
 
@@ -113,14 +123,11 @@ impl<P: Pinner> eframe::App for OverlayApp<P> {
     /// viewport is not shown — this is where all polling and per-monitor
     /// viewport spawning happens. The root `ui()` below stays empty.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if matches!(self.state, OverlayState::Idle)
-            && let Ok(message) = self.trigger_rx.try_recv()
-        {
+        if let Some(message) = self.pending.take() {
             self.start_interrupt(message);
         }
 
         if matches!(self.state, OverlayState::Idle) {
-            ctx.request_repaint_after(Duration::from_secs(1));
             return;
         }
 
@@ -173,7 +180,8 @@ impl<P: Pinner> eframe::App for OverlayApp<P> {
         }
 
         if dismiss_clicked {
-            self.dismiss();
+            self.dismiss(ctx);
+            return;
         }
         ctx.request_repaint_after(Duration::from_millis(100));
     }
@@ -183,13 +191,12 @@ impl<P: Pinner> eframe::App for OverlayApp<P> {
     fn ui(&mut self, _ui: &mut egui::Ui, _frame: &mut eframe::Frame) {}
 }
 
-/// Runs the overlay UI. Blocks until the window event loop exits. New
-/// interrupts are received from `trigger_rx` (fed by the scheduler polling
-/// loop in `main.rs`).
-pub fn run<P: Pinner + 'static>(pinner: P, trigger_rx: Receiver<String>) -> eframe::Result<()> {
+/// Overlay mode (spec §4.5): shows one interrupt for `message` and returns
+/// once it's dismissed.
+pub fn run<P: Pinner + 'static>(pinner: P, message: String) -> eframe::Result<()> {
     let native_options =
         eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_visible(false), ..Default::default() };
-    eframe::run_native("ais", native_options, Box::new(move |_cc| Ok(Box::new(OverlayApp::new(pinner, trigger_rx)))))
+    eframe::run_native("ais", native_options, Box::new(move |_cc| Ok(Box::new(OverlayApp::new(pinner, message)))))
 }
 
 #[cfg(test)]
