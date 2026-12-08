@@ -7,8 +7,8 @@ pub mod windowed;
 
 use std::time::{Duration, Instant};
 
-use iced::widget::{button, center, container, pin, stack, text};
-use iced::{Color, Element, Length, Size, Subscription, event, window};
+use iced::widget::{button, center, container, mouse_area, pin, stack, text};
+use iced::{Color, Element, Length, Size, Subscription, event, mouse, window};
 use rand::{Rng, RngExt};
 
 /// Mandatory wait before the dismiss control appears (FR-5).
@@ -24,6 +24,8 @@ pub enum Message {
     Dismiss,
     /// A surface was opened or resized.
     Surface(window::Id, Size),
+    /// The pointer entered a surface.
+    CursorEntered(window::Id),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -40,11 +42,33 @@ pub struct Overlay {
     started: Instant,
     surfaces: Vec<(window::Id, Size)>,
     dismiss: Option<DismissButton>,
+    /// See `with_cursor_refresh`. Surfaces the pointer has entered an odd
+    /// number of times.
+    cursor_refresh: bool,
+    cursor_parity: Vec<window::Id>,
 }
 
 impl Overlay {
     pub fn new(message: String) -> Self {
-        Overlay { message, started: Instant::now(), surfaces: Vec::new(), dismiss: None }
+        Overlay {
+            message,
+            started: Instant::now(),
+            surfaces: Vec::new(),
+            dismiss: None,
+            cursor_refresh: false,
+            cursor_parity: Vec::new(),
+        }
+    }
+
+    /// ponytail: works around iced_layershell 0.19.1 only sending a cursor
+    /// shape when the UI's mouse interaction *changes*. The first one is
+    /// computed before the pointer enters, so it's never sent and the
+    /// compositor draws no cursor. Flipping the background between two
+    /// interactions that iced_layershell both maps to the default arrow
+    /// on every pointer enter forces a resend. Drop once fixed upstream.
+    pub fn with_cursor_refresh(mut self) -> Self {
+        self.cursor_refresh = true;
+        self
     }
 
     /// Handles everything except `Dismiss`, which ends the process and is
@@ -55,6 +79,12 @@ impl Overlay {
             Message::Surface(id, size) => match self.surfaces.iter_mut().find(|(known, _)| *known == id) {
                 Some(entry) => entry.1 = size,
                 None => self.surfaces.push((id, size)),
+            },
+            Message::CursorEntered(id) => match self.cursor_parity.iter().position(|known| *known == id) {
+                Some(index) => {
+                    self.cursor_parity.swap_remove(index);
+                }
+                None => self.cursor_parity.push(id),
             },
             Message::Dismiss => {}
         }
@@ -83,6 +113,12 @@ impl Overlay {
             .width(Length::Fill)
             .height(Length::Fill)
             .style(|_| container::Style { background: Some(Color::BLACK.into()), ..Default::default() });
+        let interaction = if self.cursor_refresh && self.cursor_parity.contains(&id) {
+            mouse::Interaction::Alias
+        } else {
+            mouse::Interaction::None
+        };
+        let background = mouse_area(background).interaction(interaction);
 
         match self.dismiss {
             Some(d) if d.surface.is_none_or(|surface| surface == id) => {
@@ -103,6 +139,7 @@ impl Overlay {
             iced::Event::Window(window::Event::Opened { size, .. } | window::Event::Resized(size)) => {
                 Some(Message::Surface(id, size))
             }
+            iced::Event::Mouse(mouse::Event::CursorEntered) => Some(Message::CursorEntered(id)),
             _ => None,
         });
         if self.dismiss.is_none() || extra_tick {

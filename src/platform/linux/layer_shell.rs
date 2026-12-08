@@ -21,7 +21,7 @@ enum Message {
 }
 
 pub fn run(message: String) -> Result<(), iced_layershell::Error> {
-    daemon(move || Overlay::new(message.clone()), || "ais-overlay".to_string(), update, view)
+    daemon(move || Overlay::new(message.clone()).with_cursor_refresh(), || "ais-overlay".to_string(), update, view)
         .subscription(|state: &Overlay| state.subscription(false).map(Message::Core))
         .settings(Settings {
             layer_settings: LayerShellSettings {
