@@ -183,6 +183,21 @@ mod tests {
     }
 
     #[test]
+    fn picks_any_surface_not_just_one() {
+        let surfaces = [window::Id::unique(), window::Id::unique()];
+        let mut chosen = std::collections::HashSet::new();
+        for _ in 0..100 {
+            let mut overlay = overlay_started(Duration::from_secs(9));
+            for id in surfaces {
+                overlay.update(Message::Surface(id, Size::new(1920.0, 1080.0)));
+            }
+            overlay.reveal_if_due(Instant::now(), &mut rand::rng());
+            chosen.insert(overlay.dismiss.expect("revealed").surface);
+        }
+        assert_eq!(chosen.len(), surfaces.len(), "FR-6: every monitor must be able to get the button");
+    }
+
+    #[test]
     fn reveals_everywhere_when_no_surface_is_known() {
         let mut overlay = overlay_started(Duration::from_secs(9));
         overlay.reveal_if_due(Instant::now(), &mut rand::rng());
