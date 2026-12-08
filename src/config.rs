@@ -61,18 +61,19 @@ impl fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
-/// Resolves the config file path by checking, in order: `XDG_CONFIG_HOME`,
-/// `HOME` (Linux fallback), then `APPDATA` (Windows). No `cfg(target_os)`
-/// needed — on a given OS only the relevant variable is normally set.
+/// Resolves the config file path by checking, in order: `APPDATA`
+/// (Windows), `XDG_CONFIG_HOME`, then `HOME` (Linux fallback). No
+/// `cfg(target_os)` needed: `APPDATA` only exists on Windows, and it goes
+/// first because Windows shells like Git Bash also set `HOME`.
 fn config_path() -> Result<PathBuf, ConfigError> {
+    if let Ok(appdata) = env::var("APPDATA") {
+        return Ok(PathBuf::from(appdata).join("ais").join("config.toml"));
+    }
     if let Ok(dir) = env::var("XDG_CONFIG_HOME") {
         return Ok(PathBuf::from(dir).join("ais").join("config.toml"));
     }
     if let Ok(home) = env::var("HOME") {
         return Ok(PathBuf::from(home).join(".config/ais/config.toml"));
-    }
-    if let Ok(appdata) = env::var("APPDATA") {
-        return Ok(PathBuf::from(appdata).join("ais").join("config.toml"));
     }
     Err(ConfigError::NoConfigDir)
 }
