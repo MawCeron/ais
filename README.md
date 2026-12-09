@@ -52,11 +52,11 @@ and logs go to `journalctl --user -u ais`.
 it; from source, copy it yourself:
 
 ```sh
-cp -r gnome-extension ~/.local/share/gnome-shell/extensions/ais@mawceron.github.io
+cp -r gnome-extension ~/.local/share/gnome-shell/extensions/ais@mawceron.dev
 ```
 
 Then log out and back in (Wayland can't reload the Shell) and run
-`gnome-extensions enable ais@mawceron.github.io`. Compositors with
+`gnome-extensions enable ais@mawceron.dev`. Compositors with
 layer-shell (Sway, Hyprland, KDE, Umbriel, ...) need nothing extra.
 
 ## Configure

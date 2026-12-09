@@ -35,7 +35,7 @@ install -Dm644 packaging/systemd/ais.service %{buildroot}%{_userunitdir}/ais.ser
 sed -i 's|^ExecStart=.*|ExecStart=%{_bindir}/ais|' %{buildroot}%{_userunitdir}/ais.service
 install -d %{buildroot}%{_userpresetdir}
 echo 'enable ais.service' > %{buildroot}%{_userpresetdir}/80-ais.preset
-install -Dm644 -t %{buildroot}%{_datadir}/gnome-shell/extensions/ais@mawceron.github.io \
+install -Dm644 -t %{buildroot}%{_datadir}/gnome-shell/extensions/ais@mawceron.dev \
     gnome-extension/extension.js gnome-extension/metadata.json
 # A launcher to start it again after Quit.
 desktop-file-install --dir=%{buildroot}%{_datadir}/applications packaging/ais.desktop
@@ -55,6 +55,6 @@ install -Dm644 assets/icons/ais.svg %{buildroot}%{_datadir}/icons/hicolor/scalab
 %{_bindir}/ais
 %{_userunitdir}/ais.service
 %{_userpresetdir}/80-ais.preset
-%{_datadir}/gnome-shell/extensions/ais@mawceron.github.io/
+%{_datadir}/gnome-shell/extensions/ais@mawceron.dev/
 %{_datadir}/applications/ais.desktop
 %{_datadir}/icons/hicolor/scalable/apps/ais.svg

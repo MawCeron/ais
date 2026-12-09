@@ -1,5 +1,5 @@
 {
-  "uuid": "ais@mawceron.github.io",
+  "uuid": "ais@mawceron.dev",
   "name": "AIS",
   "description": "Companion for the Attention Interrupt System: pins its overlay windows fullscreen and above everything over D-Bus.",
   "shell-version": ["50"],
