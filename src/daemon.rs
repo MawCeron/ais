@@ -16,6 +16,30 @@ const POLL_INTERVAL: Duration = Duration::from_secs(5);
 /// How close the next interrupt must be for the tray to show it's coming.
 const SOON_MINUTES: u16 = 5;
 
+/// Runs `ais daemon` and starts it again 5 s after it ends, unless it
+/// quit (0) or failed in a way a restart can't fix (`EX_USAGE`,
+/// `EX_CONFIG`): the same policy as the systemd unit (ADR-011).
+pub fn supervise() -> ! {
+    let exe = std::env::current_exe()
+        .unwrap_or_else(|err| crate::platform::fatal(&format!("ais: cannot locate own executable: {err}"), 1));
+    loop {
+        match Command::new(&exe).arg("daemon").status() {
+            Ok(status) => match status.code() {
+                Some(code) if !should_restart(code) => std::process::exit(code),
+                _ => eprintln!("ais: daemon exited ({status}), restarting in 5 s"),
+            },
+            Err(err) => eprintln!("ais: cannot start the daemon ({err}), retrying in 5 s"),
+        }
+        std::thread::sleep(Duration::from_secs(5));
+    }
+}
+
+/// Quit (0), bad arguments and config or setup errors end supervision;
+/// anything else (a crash, being killed) is restarted.
+fn should_restart(exit_code: i32) -> bool {
+    !matches!(exit_code, 0 | crate::EX_USAGE | crate::EX_CONFIG)
+}
+
 /// Daemon mode (spec §4.5): owns the config and the clock, spawns one
 /// `ais overlay <message>` child per trigger and supervises it (§5.3).
 pub fn run(config: Config, pinner: Option<impl Pinner>) -> ! {
@@ -131,4 +155,20 @@ fn spawn_overlay(message: &str) -> Option<Child> {
         .spawn()
         .inspect_err(|err| eprintln!("ais: cannot start overlay, interrupt skipped: {err}"))
         .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn supervisor_restarts_only_crashes() {
+        for code in [0, crate::EX_USAGE, crate::EX_CONFIG] {
+            assert!(!should_restart(code), "exit {code} must end supervision");
+        }
+        // 1: TerminateProcess from Task Manager; -1: Stop-Process; 101: Rust panic.
+        for code in [1, -1, 101] {
+            assert!(should_restart(code), "exit {code} must be restarted");
+        }
+    }
 }

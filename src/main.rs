@@ -22,6 +22,12 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] | ["daemon"] => {
+            // NFR-3 on Windows: Task Scheduler can't restart a crashed
+            // process, so plain `ais` supervises `ais daemon` there. On
+            // Linux systemd does that job.
+            if cfg!(target_os = "windows") && args.is_empty() {
+                daemon::supervise();
+            }
             // FR-12: fail loudly on a missing/malformed config rather than
             // starting with silent defaults.
             let config = Config::load().unwrap_or_else(|err| platform::fatal(&format!("ais: {err}"), EX_CONFIG));
