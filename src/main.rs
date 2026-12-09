@@ -13,6 +13,10 @@ mod scheduler;
 use config::Config;
 
 const USAGE: &str = "usage: ais [daemon] | ais overlay <message>";
+/// Exit codes that mean "restarting won't help" (sysexits.h), so neither
+/// systemd (`RestartPreventExitStatus`) nor `daemon::supervise` retries.
+pub const EX_USAGE: i32 = 64;
+pub const EX_CONFIG: i32 = 78;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -20,9 +24,9 @@ fn main() {
         [] | ["daemon"] => {
             // FR-12: fail loudly on a missing/malformed config rather than
             // starting with silent defaults.
-            let config = Config::load().unwrap_or_else(|err| platform::fatal(&format!("ais: {err}"), 1));
+            let config = Config::load().unwrap_or_else(|err| platform::fatal(&format!("ais: {err}"), EX_CONFIG));
             let pinner = platform::recovery_pinner()
-                .unwrap_or_else(|err| platform::fatal(&format!("ais: cannot initialize platform backend: {err}"), 1));
+                .unwrap_or_else(|err| platform::fatal(&format!("ais: cannot initialize platform backend: {err}"), EX_CONFIG));
             daemon::run(config, pinner)
         }
         ["overlay", message] => {
@@ -30,6 +34,6 @@ fn main() {
                 platform::fatal(&format!("ais: overlay failed: {err}"), 1);
             }
         }
-        _ => platform::fatal(USAGE, 2),
+        _ => platform::fatal(USAGE, EX_USAGE),
     }
 }

@@ -12,9 +12,9 @@ Requisite=graphical-session.target
 # the RPM rewrites this to /usr/bin/ais.
 ExecStart=%h/.local/bin/ais
 # NFR-3: come back after a crash. Not after Quit (exit 0), nor after a
-# config or setup error (1) or bad arguments (2), which would only loop.
+# config or setup error (78) or bad arguments (64), which would only loop.
 Restart=on-failure
-RestartPreventExitStatus=1 2
+RestartPreventExitStatus=64 78
 RestartSec=5
 
 [Install]
