@@ -10,9 +10,9 @@ as Sway, Hyprland, KDE or Umbriel) and Windows, one Rust project
 with a shared core and a small platform abstraction for OS-specific window
 control.
 
-**Status:** early development: config, scheduler, daemon/overlay modes and
-the iced overlay UI and both Linux backends (layer-shell and GNOME) are
-implemented; Windows is still a no-op stub. See
+**Status:** early development, no release yet. Linux (layer-shell and
+GNOME) and Windows are implemented, with tray icon, autostart and
+installers for both. See
 [`docs/SPEC.md`](docs/SPEC.md) for the full specification (requirements,
 architecture, D-Bus/Win32 interfaces, and design decisions).
 
@@ -28,6 +28,12 @@ sudo dnf install ./ais-*.x86_64.rpm
 It starts at your next login. To start it right away, or again after
 *Quit*, open **AIS** from your app launcher.
 To build the RPM yourself: `packaging/rpm/build.sh`.
+
+**Windows 10/11:** run `ais-*-x86_64-setup.exe` from the
+[latest release](https://github.com/MawCeron/ais/releases/latest). It
+installs for your user (no admin rights), starts AIS at each logon and
+restarts it if it crashes; uninstall it from Settings → Apps. To build
+it yourself: `packaging/windows/build.sh` (needs `mingw32-nsis`).
 
 **Other distros (x86_64, glibc 2.17 or newer):** run the install
 script. It needs no root: it downloads the latest release, checks its

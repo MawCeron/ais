@@ -471,9 +471,9 @@ duration (fixed 8s), button size, overlay color.
 - **Decision:** Ship `packaging/systemd/ais.service`, wanted by and part
   of `graphical-session.target`, running `~/.cargo/bin/ais` (where `cargo
   install` puts it) with `Restart=on-failure`.
-- **Consequences:** Exit codes 1 (config or setup error) and 2 (bad
-  arguments) don't restart, since retrying can't fix them; Quit exits 0
-  and doesn't either. A crash restarts it after 5 s; a running overlay
+- **Consequences:** Exit codes 78 (`EX_CONFIG`: config or setup
+  error) and 64 (`EX_USAGE`: bad arguments) don't restart, since
+  retrying can't fix them; Quit exits 0 and doesn't either. A crash restarts it after 5 s; a running overlay
   is killed with the daemon's cgroup, which releases its surfaces (R-1).
   Sessions without `graphical-session.target` must start `ais` from the
   compositor's own autostart. Distro packages would change `ExecStart`
@@ -504,12 +504,12 @@ duration (fixed 8s), button size, overlay color.
     and starts the unit. No root needed.
   - **Windows:** an NSIS installer, per user and without admin rights,
     into `%LOCALAPPDATA%\Programs\AIS`. It registers a Task Scheduler
-    task that starts `ais.exe` at logon, adds an entry to "Apps", and
-    its uninstaller removes the task.
+    task that starts `ais.exe` at logon, a Start menu entry that runs
+    that task (so a second launch doesn't start a second daemon), and
+    an entry in "Apps"; its uninstaller removes the task.
 - **Rationale:** Each platform's own startup manager stays the one
-  that starts AIS (ADR-011 on Linux, Task Scheduler on Windows, which,
-  unlike the Startup folder, can restart a task that fails: NFR-3).
-  The installers only put the files in place and register it. The RPM
+  that starts AIS (ADR-011 on Linux, Task Scheduler on Windows). The
+  installers only put the files in place and register it. The RPM
   and the NSIS installer (`mingw32-nsis`) build on Fedora, next to the
   `ais.exe` cross-build, so no Windows machine is needed to release.
 - **Consequences:**
@@ -525,14 +525,17 @@ duration (fixed 8s), button size, overlay color.
     checksum file, and the Windows installer. They're built locally
     and uploaded with `gh` until there's CI (§9).
   - A binary linked on Fedora needs Fedora's glibc, too new for
-    Debian stable or Ubuntu LTS. The tarball must be built against an
-    older glibc (e.g. `cargo zigbuild` with a pinned glibc version),
-    chosen when it's implemented.
+    Debian stable or Ubuntu LTS. The tarball is built in podman with
+    the `manylinux2014` image (glibc 2.17), so it runs on any distro
+    with glibc 2.17 or newer; verified on Debian 11.
   - x86_64 only for now.
-  - Whether Task Scheduler's restart-on-failure fires when `ais.exe`
-    crashes or is killed (rather than only when it fails to launch)
-    is unverified; to be tested on Windows before NFR-3 counts as met
-    there.
+  - Task Scheduler's restart-on-failure only covers a task that
+    fails to launch, not a process that crashes or is killed (tested).
+    So on Windows plain `ais.exe` is a supervisor: it runs
+    `ais.exe daemon` and restarts it 5 s after it ends, except on exit
+    0, 64 or 78, the same policy as the systemd unit. Ending both
+    processes (e.g. "End process tree") stops AIS, as deliberately as
+    Quit.
 
 ## 8. Risks and open issues
 
