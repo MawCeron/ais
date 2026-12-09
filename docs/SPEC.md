@@ -496,7 +496,7 @@ duration (fixed 8s), button size, overlay color.
     launcher entry (`ais.desktop`) starts the unit again after Quit.
   - **Other Linux distros:** a tarball (`ais`, the unit, the launcher
     and its icon, the GNOME extension) and an `install.sh` run from the terminal:
-    `curl -fsSL https://mawceron.github.io/ais/install.sh | bash`.
+    `curl -fsSL https://mawceron.dev/ais/install.sh | bash`.
     It downloads the latest release tarball, checks its SHA-256
     against the release's checksum file, installs `~/.local/bin/ais`,
     the unit in `~/.config/systemd/user/`, and the extension under
@@ -520,7 +520,7 @@ duration (fixed 8s), button size, overlay color.
     (`gnome-extensions enable`); GNOME doesn't let a package do it.
   - `install.sh` lives in this repo (`packaging/install.sh`); each
     release copies it to the `ais/` folder of the `mawceron.github.io`
-    site repo, which serves it.
+    site repo, which GitHub Pages serves at `mawceron.dev`.
   - Releases go to GitHub Releases: the RPM, the tarball with its
     checksum file, and the Windows installer. They're built locally
     and uploaded with `gh` until there's CI (§9).
