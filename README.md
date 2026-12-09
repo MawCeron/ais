@@ -29,6 +29,18 @@ It starts at your next login. To start it right away, or again after
 *Quit*, open **AIS** from your app launcher.
 To build the RPM yourself: `packaging/rpm/build.sh`.
 
+**Other distros (x86_64, glibc 2.17 or newer):** run the install
+script. It needs no root: it downloads the latest release, checks its
+SHA-256, installs to `~/.local` and enables the systemd user unit.
+
+```sh
+curl -fsSL https://mawceron.dev/ais/install.sh | bash
+```
+
+Run it again to update; `... | bash -s -- --uninstall` removes AIS and
+keeps your config. To build the tarball it installs:
+`packaging/tarball/build.sh` (uses podman).
+
 **From source:** install the binary to `~/.local/bin` and enable the
 systemd user unit:
 
