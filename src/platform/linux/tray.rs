@@ -39,7 +39,9 @@ impl Tray {
             config_path,
             actions,
         };
-        Ok(Tray(tray.spawn()?))
+        // At login the daemon can start before the bar that hosts tray
+        // icons; this registers the icon whenever a host shows up.
+        Ok(Tray(tray.assume_sni_available(true).spawn()?))
     }
 
     /// `soon`: an interrupt is minutes away; shown with the amber icon.
@@ -62,6 +64,11 @@ impl ksni::Tray for SniTray {
 
     fn icon_pixmap(&self) -> Vec<Icon> {
         if self.soon { self.icon_soon.clone() } else { self.icon.clone() }
+    }
+
+    fn watcher_offline(&self, reason: ksni::OfflineReason) -> bool {
+        eprintln!("ais: no tray host yet ({reason:?}); the icon appears when one starts");
+        true
     }
 
     fn tool_tip(&self) -> ToolTip {
