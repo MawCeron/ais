@@ -37,7 +37,8 @@ it yourself: `packaging/windows/build.sh` (needs `mingw32-nsis`).
 
 **Other distros (x86_64, glibc 2.17 or newer):** run the install
 script. It needs no root: it downloads the latest release, checks its
-SHA-256, installs to `~/.local` and enables the systemd user unit.
+SHA-256, installs to `~/.local`, creates an empty config if you have
+none, and enables and starts the systemd user unit.
 
 ```sh
 curl -fsSL https://mawceron.dev/ais/install.sh | bash

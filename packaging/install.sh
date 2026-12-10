@@ -69,9 +69,19 @@ case "${XDG_CURRENT_DESKTOP:-}" in
 esac
 say "installed $bin"
 
+# Never overwrite an existing config. The starter one is valid but has
+# no interrupts, so AIS can start right away without surprising anyone.
 if [ ! -f "$config/ais/config.toml" ]; then
-    say "create $config/ais/config.toml with your schedule, for example:"
-    printf '\n[[interrupt]]\ntime = "12:30"\nmessage = "Lunch time. Step away."\n\n'
+    mkdir -p "$config/ais"
+    cat > "$config/ais/config.toml" <<'TOML'
+# AIS schedule. Add one [[interrupt]] block per interrupt, then use
+# "Reload config" in the tray menu. For example:
+#
+# [[interrupt]]
+# time = "12:30"
+# message = "Lunch time. Step away."
+TOML
+    say "created $config/ais/config.toml: add your interrupts there (tray menu > Edit config)"
 fi
 
 if ! has_systemd; then
@@ -80,9 +90,9 @@ if ! has_systemd; then
 fi
 systemctl --user daemon-reload
 systemctl --user enable ais.service >/dev/null 2>&1
-if [ -f "$config/ais/config.toml" ] && systemctl --user is-active --quiet graphical-session.target; then
+if systemctl --user is-active --quiet graphical-session.target; then
     systemctl --user restart ais.service
     say "running; it also starts at each login"
 else
-    say "enabled; it starts at your next login (or open AIS from your app launcher)"
+    say "enabled; no graphical session here, so it starts at your next login"
 fi
