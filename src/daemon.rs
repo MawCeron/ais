@@ -100,7 +100,13 @@ pub fn run(config: Config, pinner: Option<impl Pinner>) -> ! {
         if active.is_none()
             && let Some(message) = queue.pop_front()
         {
-            active = spawn_overlay(&message);
+            // Nobody to interrupt at a locked screen, and the overlay
+            // can't be shown or dismissed there.
+            if crate::platform::session_locked() {
+                eprintln!("ais: session locked, interrupt skipped");
+            } else {
+                active = spawn_overlay(&message);
+            }
         }
 
         match actions.recv_timeout(POLL_INTERVAL) {

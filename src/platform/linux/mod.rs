@@ -50,6 +50,26 @@ impl Pinner for DbusPinner {
     }
 }
 
+/// Whether logind says this session is locked. A failed query counts as
+/// unlocked: better to interrupt by mistake than to silently never do it.
+pub fn session_locked() -> bool {
+    let query = || -> Result<bool> {
+        let reply = Connection::system()?.call_method(
+            Some("org.freedesktop.login1"),
+            "/org/freedesktop/login1/session/auto",
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &("org.freedesktop.login1.Session", "LockedHint"),
+        )?;
+        let value: zbus::zvariant::OwnedValue = reply.body().deserialize()?;
+        Ok(bool::try_from(value)?)
+    };
+    query().unwrap_or_else(|err| {
+        eprintln!("ais: cannot tell if the session is locked: {err}");
+        false
+    })
+}
+
 /// Whether the running Wayland compositor offers `wlr-layer-shell`.
 /// False on GNOME (which doesn't implement it) and outside Wayland.
 pub fn has_layer_shell() -> bool {

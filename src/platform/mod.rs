@@ -46,6 +46,16 @@ pub fn recovery_pinner() -> Result<Option<impl Pinner>> {
     Ok(Some(windows::Win32Pinner))
 }
 
+/// Whether the screen is locked, so there's nobody to interrupt.
+#[cfg(target_os = "linux")]
+pub use linux::session_locked;
+// ponytail: Windows never reports a lock, so interrupts still fire there;
+// OpenInputDesktop failing is the usual signal if it matters.
+#[cfg(target_os = "windows")]
+pub fn session_locked() -> bool {
+    false
+}
+
 /// Reports an error the process can't go on from and exits with `code`.
 /// On stderr everywhere (the journal under systemd); on Windows, where
 /// there's no console, also in a dialog (FR-12: fail loudly).
