@@ -5,7 +5,7 @@
 %global debug_package %{nil}
 
 Name:           ais
-Version:        0.1.0
+Version:        0.1.1
 Release:        1%{?dist}
 Summary:        Fullscreen, unskippable interrupts at fixed times of day
 License:        MIT
